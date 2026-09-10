@@ -1,4 +1,10 @@
-"""Classify a request, hand it to one crew, and stream what happens as events."""
+"""Classify a request, hand it to one crew, and stream what happens as events.
+
+When the classifier is not confident, the orchestrator asks the user one
+question instead of guessing. The answer is folded into the original request
+and classified again. It asks at most once per request: a second unclear
+result is dispatched to the best guess, so a vague user cannot loop forever.
+"""
 
 import sys
 from contextlib import AsyncExitStack
@@ -17,6 +23,8 @@ class Orchestrator:
     def __init__(self) -> None:
         self.client = AsyncAnthropic()
         self._stack = AsyncExitStack()
+        # session id -> request that is waiting for the user's clarification
+        self.pending: dict[str, str] = {}
 
     async def start(self) -> None:
         params = StdioServerParameters(command=sys.executable, args=["-m", "src.mcp_server"], cwd=str(ROOT))
@@ -31,9 +39,18 @@ class Orchestrator:
     async def stop(self) -> None:
         await self._stack.aclose()
 
-    async def handle(self, request: str) -> AsyncIterator[dict]:
+    async def handle(self, request: str, session: str = "default") -> AsyncIterator[dict]:
+        clarified = session in self.pending
+        if clarified:
+            request = f"{self.pending.pop(session)}\n\nClarification from the user: {request}"
+
         route = await classify(self.client, request)
-        yield {"type": "route", "crew": route.crew, "confidence": route.confidence}
+        if route.unclear and not clarified:
+            self.pending[session] = request
+            yield {"type": "clarify", "question": route.question, "crew": route.crew, "confidence": route.confidence}
+            yield {"type": "done"}
+            return
+        yield {"type": "route", "crew": route.crew, "confidence": route.confidence, "forced": route.unclear}
         crew = CREWS[route.crew]
         tools = [self.tools[name] for name in crew.tools]
         async for event in run_crew(self.client, crew, tools, self.mcp, request):

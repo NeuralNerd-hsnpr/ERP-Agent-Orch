@@ -50,6 +50,8 @@ def print_event(event: dict, answering: bool) -> bool:
     if event["type"] == "route":
         note = ", still unclear after one question, best guess used" if event["forced"] else ""
         print(f"  route       {event['crew']} (confidence {event['confidence']:.2f}{note})")
+    elif event["type"] == "memory":
+        print(f"  memory      {event['turns']} earlier turns retrieved")
     elif event["type"] == "clarify":
         print(f"  route       unclear (best guess {event['crew']}, confidence {event['confidence']:.2f}), asking")
         print(f"  question    {event['question']}")

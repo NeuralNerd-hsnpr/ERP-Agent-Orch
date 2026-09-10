@@ -24,8 +24,21 @@ DIMENSIONS = 256
 
 
 class HashedWords(EmbeddingFunction):
-    def __init__(self) -> None:  # chroma warns when an embedding function has no __init__
+    # chroma stores the embedding function's name and config with the collection
+    # and rebuilds it on reopen, so these four methods are its contract.
+    def __init__(self) -> None:
         pass
+
+    @staticmethod
+    def name() -> str:
+        return "hashed_words"
+
+    def get_config(self) -> dict:
+        return {}
+
+    @staticmethod
+    def build_from_config(config: dict) -> "HashedWords":
+        return HashedWords()
 
     def __call__(self, input: Documents) -> Embeddings:
         vectors = []

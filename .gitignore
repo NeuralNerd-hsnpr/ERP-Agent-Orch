@@ -222,3 +222,5 @@ CLAUDE.md
 .claude/
 .venv/
 *.pyc
+data/erp.db
+data/memory/

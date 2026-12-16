@@ -16,6 +16,16 @@ class Config:
     memory_path: Path = ROOT / "data" / "memory"
     memory_top_k: int = 3
 
+    # Dispatch layer (src/dispatch). Short timings so the fault demo runs in about
+    # a minute; production values would be tens of seconds to minutes.
+    dispatch_db_path: Path = ROOT / "data" / "dispatch.db"
+    lease_seconds: float = 3.0          # a claim lapses if not renewed for this long
+    heartbeat_seconds: float = 0.5      # how often a worker renews its lease and reports in
+    frozen_after_seconds: float = 4.0   # no worker heartbeat for this long: kill and replace
+    usage_cooldown_seconds: float = 8.0 # pause for a worker that hit a usage limit
+    max_corrections: int = 2            # correction rounds before escalating to a person
+    labour_rate: float = 85.0           # per hour, used to price service requests
+
     @property
     def erp_url(self) -> str:
         return f"http://127.0.0.1:{self.erp_port}"

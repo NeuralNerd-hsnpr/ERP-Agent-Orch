@@ -1,0 +1,173 @@
+"""One worker process: claim a mission, run its steps, hand it in for verification.
+
+    python -m src.dispatch.worker --id w1 --family codex --db data/dispatch.db --erp-url http://127.0.0.1:8011
+
+A background thread does two jobs every heartbeat: it reports the worker as
+alive, and it renews the lease on the mission in hand. If a renewal fails, the
+lease is gone (the supervisor gave the mission to someone else) and the worker
+stops at the next step boundary.
+
+Three independent guards stop a worker that lost its mission from doing damage:
+the renewal check between steps, the checkpoint write (refused without the
+current token), and the ERP itself (refuses writes with an old token).
+
+Faults for the demo are read from the store and injected here, at the step
+where they are registered:
+
+    freeze              stop every heartbeat and hang: the supervisor must kill and replace the worker
+    freeze_then_wake    stop renewing the lease but stay alive, wake later and try to write
+    crash_after_effect  do the ERP write, then exit before recording the checkpoint
+    usage_limit         the model refuses with a usage limit before doing anything
+    bad_output          the model returns a wrong invoice
+"""
+
+import argparse
+import os
+import threading
+import time
+from pathlib import Path
+
+from src.config import CONFIG
+from src.dispatch.agents import Agent, AgentError, UsageLimited, make_agent
+from src.dispatch.erp_client import ErpClient, StaleFence
+from src.dispatch.missions import run_step, steps_for
+from src.dispatch.store import Claim, Store
+
+
+class Heartbeat(threading.Thread):
+    """Reports the worker alive and renews the current lease, on its own DB connection."""
+
+    def __init__(self, db_path: str, worker_id: str) -> None:
+        super().__init__(daemon=True)
+        self.store = Store(db_path)
+        self.worker_id = worker_id
+        self.claim: Claim | None = None
+        self.lost = threading.Event()
+        self.renewing = True   # off for freeze_then_wake: alive, but the lease lapses
+        self.beating = True    # off for freeze: looks dead to the supervisor
+
+    def hold(self, claim: Claim | None) -> None:
+        self.claim = claim
+        self.lost.clear()
+        self.renewing = True
+
+    def run(self) -> None:
+        while True:
+            if self.beating:
+                self.store.heartbeat(self.worker_id)
+                claim = self.claim
+                if claim and self.renewing and not self.lost.is_set():
+                    if not self.store.renew(claim.mission_id, self.worker_id, claim.token, CONFIG.lease_seconds):
+                        self.lost.set()
+            time.sleep(CONFIG.heartbeat_seconds)
+
+
+def hit_usage_limit(store: Store, worker_id: str, family: str, claim: Claim, step: str,
+                    cooldown: float, detail: str) -> str:
+    """Hand the mission back and pause the whole family; the work goes to another family."""
+    # Pause the family first, so no sibling can claim the mission in between.
+    store.limit_family(family, time.time() + cooldown)
+    store.release(claim.mission_id, worker_id, claim.token, reason="usage_limit")
+    store.event("usage_limited", claim.mission_id, worker_id, step=step, family=family,
+                cooldown=cooldown, detail=detail)
+    return "limited"
+
+
+def run_mission(store: Store, erp: ErpClient, agent: Agent, worker_id: str, claim: Claim,
+                heartbeat: Heartbeat | None = None) -> str:
+    """Run one claimed mission. Returns how it ended: submitted, lost, stale, limited or failed."""
+    mid = claim.mission_id
+    try:
+        erp.register_fence(mid, claim.token)
+    except StaleFence:
+        store.event("stale_write_rejected", mid, worker_id, step="register_fence", token=claim.token)
+        return "stale"
+
+    context: dict = {}
+    for step in steps_for(claim.kind):
+        if heartbeat and heartbeat.lost.is_set():
+            store.event("lease_lost", mid, worker_id, step=step, token=claim.token)
+            return "lost"
+        done = store.checkpoint(mid, step)
+        if done is not None:
+            context[step] = done
+            store.event("step_skipped_checkpoint", mid, worker_id, step=step)
+            continue
+
+        fault = store.take_fault(claim.root_id, step)
+        if fault:
+            store.event("fault_injected", mid, worker_id, step=step, fault=fault)
+        if fault == "freeze" and heartbeat:
+            heartbeat.beating = False
+            while True:
+                time.sleep(3600)
+        if fault == "freeze_then_wake" and heartbeat:
+            heartbeat.renewing = False
+            time.sleep(CONFIG.lease_seconds * 3)
+            store.event("worker_woke", mid, worker_id, step=step, token=claim.token)
+        if fault == "usage_limit":
+            return hit_usage_limit(store, worker_id, agent.family, claim, step, CONFIG.usage_cooldown_seconds,
+                                   "injected usage limit")
+
+        try:
+            result = run_step(step, claim, context, agent, erp, broken=fault == "bad_output")
+        except StaleFence as exc:
+            store.event("stale_write_rejected", mid, worker_id, step=step, token=claim.token, detail=str(exc))
+            return "stale"
+        except UsageLimited as exc:
+            return hit_usage_limit(store, worker_id, agent.family, claim, step,
+                                   exc.retry_after or CONFIG.usage_cooldown_seconds, str(exc))
+        except AgentError as exc:
+            store.release(mid, worker_id, claim.token, reason="agent_error")
+            store.event("agent_error", mid, worker_id, step=step, detail=str(exc))
+            return "failed"
+
+        if result.get("replayed"):
+            store.event("duplicate_suppressed", mid, worker_id, step=step, response=result)
+        if fault == "crash_after_effect":
+            os._exit(1)  # the write happened; the checkpoint did not
+        if not store.save_checkpoint(mid, step, result, worker_id, claim.token):
+            return "lost"
+        context[step] = result
+
+    store.submit(mid, worker_id, claim.token, agent.family)
+    return "submitted"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--id", required=True)
+    parser.add_argument("--family", required=True)
+    parser.add_argument("--db", default=str(CONFIG.dispatch_db_path))
+    parser.add_argument("--erp-url", default=CONFIG.erp_url)
+    parser.add_argument("--live", action="store_true", help="use the real CLI/API adapters instead of scripted ones")
+    args = parser.parse_args()
+
+    store = Store(args.db)
+    store.register_worker(args.id, args.family, os.getpid())
+    agent = make_agent(args.family, args.live, workspace=Path(args.db).parent / "workspaces" / args.id)
+    erp = ErpClient.connect(args.erp_url)
+    heartbeat = Heartbeat(args.db, args.id)
+    heartbeat.start()
+
+    while True:
+        me = store.worker(args.id)
+        if me["status"] == "limited":
+            if me["limited_until"] and me["limited_until"] > time.time():
+                time.sleep(0.2)
+                continue
+            store.set_worker(args.id, "idle")
+            store.event("cooldown_over", worker_id=args.id)
+        claim = store.claim(args.id, args.family, CONFIG.lease_seconds)
+        if claim is None:
+            time.sleep(0.2)
+            continue
+        heartbeat.hold(claim)
+        run_mission(store, erp, agent, args.id, claim, heartbeat)
+        heartbeat.hold(None)
+        if store.worker(args.id)["status"] == "busy":  # leave a family-wide cooldown in place
+            store.set_worker(args.id, "idle")
+
+
+if __name__ == "__main__":
+    main()

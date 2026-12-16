@@ -7,8 +7,15 @@ process. Past turns are kept in a vector store and retrieved per request. When
 the classifier is not confident, the orchestrator asks one question instead of
 guessing.
 
-Everything here is a stand-in: the ERP is a SQLite fixture behind five GET
-endpoints, and no business rule from any real system is modelled.
+Everything here is a stand-in: the ERP is a SQLite fixture, and no business
+rule from any real system is modelled.
+
+The second half of the repo, `src/dispatch`, runs the same domain as long-lived
+work instead of chat: a pool of model workers (Claude Code, Codex, OpenAI)
+takes service-request missions from a durable queue and carries them out
+against the ERP, and the system survives workers that hang, crash, freeze or
+hit usage limits, a dispatcher that is killed mid-run, and models that get the
+answer wrong. See [Durable dispatch](#durable-dispatch).
 
 ## Running it
 
@@ -128,8 +135,9 @@ requests, needs labelled requests.
   best guess.
 - Parked clarifications live in a dictionary in the API process and are lost
   on restart.
-- Every tool is read-only. There is no authentication, no write path, and no
-  handling of concurrent requests on the same session.
+- The chat crews' tools are read-only (the dispatch layer has its own write
+  path). There is no authentication and no handling of concurrent requests on
+  the same chat session.
 - The mock ERP has five endpoints and a few rows. It is enough to show the
   routing, not enough to stress a crew.
 - The smoke tests cover the mock service, the MCP boundary, the memory store,
@@ -150,5 +158,133 @@ src/crews.py        the three crews and the streaming tool-use loop they share
 src/memory.py       chromadb collection of past turns with a local embedding function
 src/orchestrator.py classify, clarify or dispatch, remember; yields events
 src/api.py          FastAPI app, POST /chat as server-sent events
+src/dispatch/       durable dispatch layer (see below)
+fault_demo.py       runs the dispatch layer through every failure it handles
 tests/test_smoke.py smoke tests
+tests/test_dispatch.py  one test per dispatch guarantee, plus the full fault demo
 ```
+
+## Durable dispatch
+
+### What it is for
+
+The chat path answers one question at a time and forgets. Real operations work
+is different: a job takes several steps, each step changes something in the
+ERP, and the worker doing it can die, hang or run out of quota halfway. The
+dispatch layer is built so that none of those leaves the ERP with a missing,
+half-done or duplicated job, and so that a job is only called done when the
+ERP's own records prove it.
+
+A service-request mission books a maintenance job end to end:
+
+| Step | What happens | ERP write |
+|---|---|---|
+| check_stock | read prices, find a location with enough stock | no |
+| open_work_order | create the work order | yes |
+| reserve_parts | take the parts out of stock | yes |
+| bill_customer | issue the invoice (the model computes it) | yes |
+| notify_customer | message the customer | yes |
+
+### How a mission moves
+
+```
+enqueue ──► queued ──claim (atomic, token+1)──► leased ──steps──► awaiting_verification
+              ▲                                   │                      │
+              │   lease expired / worker died /   │                verifier reads the ERP
+              └──────── usage limit ──────────────┘                 │            │
+                                                                  pass          fail
+                                                                    │            │
+                                                              done + delivered   correction mission
+                                                                                 (other model family)
+                                                                                 └─► after 2 rounds: escalated
+```
+
+### The guarantees and where each one lives
+
+| Failure | What stops it | Code | Test |
+|---|---|---|---|
+| Two workers take the same mission | Claim is one `BEGIN IMMEDIATE` transaction: select and mark leased together | `store.claim` | `test_claims_are_exclusive_under_concurrency` |
+| Worker hangs mid-task | Lease must be renewed every heartbeat; the dispatcher requeues expired leases | `worker.Heartbeat`, `dispatcher.supervise` | `test_expired_lease_is_requeued_and_the_old_token_stops_working` |
+| Hung worker wakes up and writes after reassignment | Fencing token: every claim raises it and registers it with the ERP; the ERP refuses lower tokens with 409 | `erp_service.guarded_write`, `/fences` | `test_erp_refuses_stale_tokens_and_replays_repeated_keys` |
+| Worker crashes after a write, before recording it | Idempotency key per step; the ERP returns the stored response instead of acting again | `erp_service.guarded_write` | `test_crash_after_a_write_resumes_from_checkpoint_without_acting_twice` |
+| Work redone after reassignment | Step checkpoints, accepted only from the current token holder; resumed missions skip finished steps | `store.save_checkpoint`, `worker.run_mission` | same test |
+| Worker process exits silently | Dispatcher sees the process end and requeues at once, without waiting for the lease | `dispatcher.supervise` | fault demo |
+| Worker frozen (no heartbeat at all) | Killed with SIGKILL and replaced; its mission requeued | `dispatcher.supervise` | fault demo |
+| Usage limit | The whole family cools down (limits belong to the account) and the mission goes to another family | `worker.hit_usage_limit`, `store.limit_family`, `store.claim` | `test_a_family_on_cooldown_cannot_claim`, `test_claude_code_adapter_turns_a_limit_message_into_a_cooldown` |
+| CLI hangs without output | Each CLI runs in its own workspace; every output line counts as liveness; silence past `stall_seconds` kills it | `agents.run_cli` | `test_claude_code_adapter_kills_a_silent_cli` |
+| Dispatcher killed | All state is in the store; a new dispatcher adopts the running workers by pid and continues | `dispatcher.start` | fault demo |
+| Model gets the result wrong | Verifier reads the ERP (work orders, reservations, invoices, notifications, prices) and never the worker's report | `verifier.findings_for` | `test_wrong_invoice_is_corrected_by_another_family_and_then_delivered` |
+| Correction also wrong | Correction goes to a different family each round; after `max_corrections` the job is escalated with its evidence | `verifier.verify` | `test_job_is_escalated_after_the_last_correction_round_fails` |
+
+The protection is layered on purpose. The claim transaction stops two workers
+claiming at once, but it cannot stop a worker that already holds a lease from
+freezing, losing it, and waking later. Fencing handles that case, at the ERP,
+so it does not depend on the stale worker behaving. Idempotency keys handle
+the case fencing cannot: the same, legitimate holder repeating a write it
+already made.
+
+### Running it
+
+```
+pip install -r requirements.txt
+python fault_demo.py
+```
+
+About 15 seconds, no keys. It starts the ERP, queues six jobs with a failure
+planted in five of them, kills the dispatcher with SIGKILL three seconds in and
+starts a new one, then re-reads the ERP and prints a pass/fail table. The full
+event log and a report go to `data/runs/<timestamp>/`. A committed example is
+in [`docs/sample-run/`](docs/sample-run/report.md).
+
+| Job | Planted failure | What should happen |
+|---|---|---|
+| JOB-101 | worker stops renewing its lease, wakes later and writes | reassigned; the late write refused by fencing |
+| JOB-102 | worker sends the notification, then exits before checkpointing | silent exit detected; resumed; notification not sent twice |
+| JOB-103 | model bills one labour hour too many | verifier rejects; corrected by another family; delivered |
+| JOB-104 | usage limit before starting | family cools down; another family finishes it |
+| JOB-105 | worker freezes completely while billing | killed and replaced; resumed from its checkpoints |
+| JOB-106 | model keeps getting the invoice wrong | two corrections fail; escalated to a person |
+
+```
+pytest tests/test_dispatch.py
+```
+
+runs one test per guarantee and then the whole fault demo (about 15 seconds).
+
+### Running real workers
+
+```
+python fault_demo.py --live --pool claude_code:2          # needs the claude CLI, logged in
+python fault_demo.py --live --pool claude_code:1,codex:1,openai:1
+```
+
+`--live` swaps the scripted agents for `ClaudeCodeAgent` (`claude -p ...
+--output-format stream-json --verbose`), `CodexAgent` (`codex exec ...`) and
+`OpenAIAgent` (chat completions, needs `OPENAI_API_KEY` and `OPENAI_MODEL`).
+No faults are injected in live mode; the run shows real models doing the jobs
+and the verifier checking them. Set `SLACK_WEBHOOK_URL` to send delivery and
+escalation messages to Slack; without it they are logged as dry runs.
+
+The dispatcher and workers can also run on their own:
+
+```
+python -m src.erp_service                                   # mock ERP on :8001
+python -m src.dispatch.dispatcher --pool codex:2,openai:2   # spawns and supervises workers
+```
+
+### Limits of this implementation
+
+- SQLite and one host. The store's methods map directly onto PostgreSQL
+  (`SELECT ... FOR UPDATE SKIP LOCKED` for the claim), which a multi-host pool
+  would need. Nothing here has run at more than a handful of workers.
+- The live adapters are tested against a fake `claude` executable that
+  emits the same stream format, not in CI against the real CLIs, which need
+  logins. Codex and OpenAI adapters have no automated test.
+- Timings are shortened so the demo runs in seconds (3 s leases, 0.5 s
+  heartbeats). Real values belong in the tens of seconds and depend on how
+  long a step can legitimately take.
+- The verifier checks the business rules of this mock (counts, quantities,
+  invoice arithmetic). A real one is only as good as the checks written for
+  that business, and checks like these cannot tell whether a message to a
+  customer was well worded.
+- A job escalated to a person stays escalated; there is no UI to resolve it.

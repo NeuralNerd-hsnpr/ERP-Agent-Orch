@@ -224,3 +224,7 @@ CLAUDE.md
 *.pyc
 data/erp.db
 data/memory/
+data/dispatch.db*
+data/runs/
+data/workspaces/
+data/erp.db-*

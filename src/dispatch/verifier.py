@@ -95,6 +95,13 @@ def verify(store: Store, erp: ErpClient, mission_id: str) -> str:
 
     store.set_status(root_id, "correcting")
     excluded = sorted(({mission["produced_by_family"]} | set(json.loads(mission["exclude_families"]))) - {None})
+    in_pool = {w["family"] for w in store.workers()}
+    if in_pool and in_pool <= set(excluded):
+        # Only excluded families are running (e.g. a Claude-only pool). Rather than leave the
+        # correction with no one to take it, let the same family retry: each step is a fresh
+        # model session that gets the verifier's findings, and the verifier checks it again.
+        store.event("same_family_correction", root_id, would_exclude=excluded, pool=sorted(in_pool))
+        excluded = []
     store.enqueue("correct_invoice", request, root_id=root_id, attempt=mission["attempt"] + 1,
                   findings=problems, exclude_families=excluded)
     store.event("correction_enqueued", root_id, attempt=mission["attempt"] + 1,

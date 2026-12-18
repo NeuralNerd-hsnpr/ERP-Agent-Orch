@@ -64,7 +64,8 @@ CREATE TABLE IF NOT EXISTS workers (
     status         TEXT NOT NULL,   -- idle | busy | limited | dead
     last_heartbeat REAL NOT NULL,
     limited_until  REAL,
-    started_at     REAL NOT NULL
+    started_at     REAL NOT NULL,
+    last_progress  REAL             -- last sign the mission in hand is moving: a step done or CLI output
 );
 
 -- Injected failures for the fault demo and tests. Each row fires once.
@@ -112,6 +113,9 @@ class Store:
         self.con.execute("PRAGMA journal_mode=WAL")
         self.con.execute("PRAGMA busy_timeout=30000")
         self.con.executescript(SCHEMA)
+        columns = {r["name"] for r in self.con.execute("PRAGMA table_info(workers)")}
+        if "last_progress" not in columns:  # database created before the progress watchdog
+            self.con.execute("ALTER TABLE workers ADD COLUMN last_progress REAL")
 
     def close(self) -> None:
         self.con.close()
@@ -205,7 +209,7 @@ class Store:
                 " WHERE id = ? AND status = 'queued'",
                 (token, worker_id, now + lease_seconds, now, row["id"]),
             )
-            self.con.execute("UPDATE workers SET status = 'busy' WHERE id = ?", (worker_id,))
+            self.con.execute("UPDATE workers SET status = 'busy', last_progress = ? WHERE id = ?", (now, worker_id))
             self._event("claimed", row["id"], worker_id, family=family, token=token)
         return Claim(row["id"], row["kind"], row["root_id"], token, json.loads(row["payload"]),
                      json.loads(row["findings"] or "[]"), row["attempt"])
@@ -306,16 +310,21 @@ class Store:
         now = time.time()
         with self.tx():
             self.con.execute(
-                "INSERT INTO workers VALUES (?, ?, ?, 'idle', ?, NULL, ?) ON CONFLICT(id) DO UPDATE SET"
+                "INSERT INTO workers (id, family, pid, status, last_heartbeat, limited_until, started_at)"
+                " VALUES (?, ?, ?, 'idle', ?, NULL, ?) ON CONFLICT(id) DO UPDATE SET"
                 " pid = excluded.pid, status = 'idle', last_heartbeat = excluded.last_heartbeat,"
                 " started_at = excluded.started_at, limited_until = NULL",
                 (worker_id, family, pid, now, now),
             )
             self._event("worker_started", worker_id=worker_id, family=family, pid=pid)
 
-    def heartbeat(self, worker_id: str) -> None:
+    def heartbeat(self, worker_id: str, progress_at: float | None = None) -> None:
+        """Report the worker alive, and, while it holds a mission, when that mission last moved."""
         with self.tx():
-            self.con.execute("UPDATE workers SET last_heartbeat = ? WHERE id = ?", (time.time(), worker_id))
+            self.con.execute(
+                "UPDATE workers SET last_heartbeat = ?, last_progress = COALESCE(?, last_progress) WHERE id = ?",
+                (time.time(), progress_at, worker_id),
+            )
 
     def worker(self, worker_id: str) -> sqlite3.Row:
         return self.con.execute("SELECT * FROM workers WHERE id = ?", (worker_id,)).fetchone()

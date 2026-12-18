@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Stand-in for the `claude` CLI, for rehearsing --live without a login.
+
+Reads the prompt the worker sends (claude -p <prompt> --output-format stream-json
+--verbose), works out the answer the way a correct model would, and prints it in
+Claude Code's stream-json format: an init event, an assistant event, a result.
+Everything around the model (workspaces, streaming liveness, parsing, injected
+faults, verification) runs exactly as it does with the real CLI.
+"""
+import json
+import os
+import re
+import sys
+import time
+
+sys.path.insert(0, os.environ["ERP_AGENT_ROOT"])
+from src.dispatch.agents import ScriptedAgent  # noqa: E402
+
+prompt = sys.argv[sys.argv.index("-p") + 1]
+step = re.search(r"^Step: (\w+)$", prompt, re.M).group(1)
+mission = json.loads(re.search(r"Service request:\n(\{.*?\n\})\n", prompt, re.S).group(1))
+context = json.loads(re.search(r"Results of earlier steps:\n(\{.*?\n\}|\{\})\n", prompt, re.S).group(1))
+
+print(json.dumps({"type": "system", "subtype": "init", "cwd": os.getcwd()}), flush=True)
+time.sleep(0.2)
+answer = json.dumps(ScriptedAgent("claude_code", step_seconds=0).plan(step, mission, context, []))
+print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": answer}]}}), flush=True)
+time.sleep(0.1)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": answer}), flush=True)

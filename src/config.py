@@ -22,6 +22,8 @@ class Config:
     lease_seconds: float = 3.0          # a claim lapses if not renewed for this long
     heartbeat_seconds: float = 0.5      # how often a worker renews its lease and reports in
     frozen_after_seconds: float = 4.0   # no worker heartbeat for this long: kill and replace
+    stalled_after_seconds: float = 8.0  # heartbeat fine but the mission has not moved: kill and replace
+    live_stalled_after_seconds: float = 60.0  # same, with real CLIs: a model step can be quiet for a while
     usage_cooldown_seconds: float = 8.0 # pause for a worker that hit a usage limit
     max_corrections: int = 2            # correction rounds before escalating to a person
     labour_rate: float = 85.0           # per hour, used to price service requests

@@ -17,6 +17,7 @@ from src.config import CONFIG
 from src.dispatch.agents import ScriptedAgent
 from src.dispatch.erp_client import ErpClient, StaleFence
 from src.dispatch.missions import run_step, steps_for
+from src.dispatch.notify import flush
 from src.dispatch.store import Store
 from src.dispatch.verifier import verify
 from src.dispatch.worker import run_mission
@@ -191,6 +192,7 @@ def test_job_is_escalated_after_the_last_correction_round_fails(store, erp):
             break
     assert outcome == "escalated"
     assert store.mission("J1")["status"] == "escalated"
+    flush(store)  # Slack messages are queued in the verdict's transaction and sent by flush()
     assert any(e["type"] == "slack_dry_run" and "needs a person" in e["data"]["text"] for e in store.events())
 
 
@@ -394,3 +396,111 @@ def test_live_mode_end_to_end_with_a_stand_in_claude_cli(tmp_path, monkeypatch):
     failed = [(name, detail) for name, ok, detail in rows if not ok]
     assert not failed, failed
     assert any((tmp_path / "run" / "workspaces").iterdir()), "live workers did not get their own workspaces"
+
+
+# ---- lost claim acknowledgement ----------------------------------------------------
+
+def test_a_repeated_claim_returns_the_mission_the_worker_already_holds(store):
+    """The claim committed but the worker never saw the answer and asks again."""
+    store.enqueue("service_request", REQUEST, mission_id="J1")
+    store.enqueue("service_request", REQUEST, mission_id="J2")
+    first = store.claim("w1", "codex", lease_seconds=30, request_id="req-1")
+    again = store.claim("w1", "codex", lease_seconds=30, request_id="req-1")
+    assert (again.mission_id, again.token) == (first.mission_id, first.token)
+    assert store.mission("J2")["status"] == "queued", "a second mission was leased to the same worker"
+    assert any(e["type"] == "claim_redelivered" for e in store.events())
+    # A new request is a new claim.
+    assert store.claim("w1", "codex", lease_seconds=30, request_id="req-2").mission_id == "J2"
+
+
+# ---- bounded redelivery ---------------------------------------------------------
+
+def test_a_mission_that_keeps_failing_is_escalated_instead_of_retried_forever(store):
+    from src.config import CONFIG
+    store.enqueue("service_request", REQUEST, mission_id="J1")
+    for n in range(CONFIG.max_failed_deliveries):
+        claim = store.claim(f"w{n}", "codex", lease_seconds=30)
+        assert claim is not None, f"delivery {n + 1} was not offered"
+        store.requeue("J1", reason="silent_exit_detected")
+    assert store.mission("J1")["status"] == "escalated"
+    assert store.claim("w9", "codex", lease_seconds=30) is None
+    dead = [e for e in store.events() if e["type"] == "dead_lettered"]
+    assert dead and dead[0]["data"]["failures"] == CONFIG.max_failed_deliveries
+    assert any("needs a person" in m["text"] for m in store.outbox_pending())
+
+
+def test_usage_limit_releases_do_not_count_as_failures(store):
+    from src.config import CONFIG
+    store.enqueue("service_request", REQUEST, mission_id="J1")
+    for n in range(CONFIG.max_failed_deliveries + 2):
+        claim = store.claim(f"w{n}", "codex", lease_seconds=30)
+        store.release("J1", f"w{n}", claim.token, reason="usage_limit")
+    assert store.mission("J1")["status"] == "queued"
+
+
+# ---- verifier: one transaction per verdict, Slack through an outbox --------------
+
+def _submitted_job(store, erp, broken=False):
+    store.register_worker("c1", "codex", 1)
+    store.enqueue("service_request", REQUEST, mission_id="J1")
+    if broken:
+        store.add_fault("J1", "bill_customer", "bad_output")
+    claim = store.claim("c1", "codex", 30)
+    assert run_mission(store, erp, agent("codex"), "c1", claim) == "submitted"
+
+
+def test_crash_while_recording_a_pass_leaves_nothing_half_done(store, erp, monkeypatch):
+    _submitted_job(store, erp)
+    real_deliver = store.deliver
+    monkeypatch.setattr(store, "deliver", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("killed")))
+    with pytest.raises(RuntimeError):
+        verify(store, erp, "J1")
+    assert store.mission("J1")["status"] == "awaiting_verification", "marked done without a delivery"
+    assert store.outbox_pending() == []
+    monkeypatch.setattr(store, "deliver", real_deliver)
+    assert verify(store, erp, "J1") == "done"
+    assert [r["root_id"] for r in store.con.execute("SELECT root_id FROM deliveries")] == ["J1"]
+    assert len(store.outbox_pending()) == 1
+
+
+def test_crash_while_routing_a_correction_leaves_nothing_half_done(store, erp, monkeypatch):
+    _submitted_job(store, erp, broken=True)
+    real_enqueue = store.enqueue
+    monkeypatch.setattr(store, "enqueue", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("killed")))
+    with pytest.raises(RuntimeError):
+        verify(store, erp, "J1")
+    assert store.mission("J1")["status"] == "awaiting_verification", "stuck in correcting with no correction"
+    monkeypatch.setattr(store, "enqueue", real_enqueue)
+    assert verify(store, erp, "J1") == "correcting"
+    corrections = [m for m in store.missions() if m["kind"] == "correct_invoice"]
+    assert len(corrections) == 1
+
+
+def test_slack_messages_survive_a_failed_post_and_are_sent_once(store, monkeypatch):
+    from src.dispatch import notify as notify_mod
+    store.outbox_add("Job J1 delivered")
+    posts = []
+
+    def flaky(url, json, timeout):
+        posts.append(json["text"])
+        if len(posts) == 1:
+            raise notify_mod.httpx.ConnectError("down")
+        return type("R", (), {"raise_for_status": lambda self: None})()
+
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.example.invalid/x")
+    monkeypatch.setattr(notify_mod.httpx, "post", flaky)
+    notify_mod.flush(store, now=0)
+    assert len(store.outbox_pending()) == 1, "a failed post dropped the message"
+    notify_mod.flush(store, now=0)  # still inside the retry wait: no second post yet
+    assert len(posts) == 1
+    notify_mod.flush(store, now=3600)
+    assert store.outbox_pending() == [] and posts == ["Job J1 delivered", "Job J1 delivered"]
+    notify_mod.flush(store, now=7200)
+    assert len(posts) == 2, "a sent message was posted again"
+
+
+def test_nested_transactions_commit_or_roll_back_together(store):
+    with pytest.raises(RuntimeError), store.tx():
+        store.enqueue("service_request", REQUEST, mission_id="J1")
+        raise RuntimeError("abort")
+    assert store.mission("J1") is None

@@ -1,184 +1,183 @@
-{"id": 1, "ts": 1797629713.2242577, "type": "enqueued", "mission_id": "JOB-101", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-101"}}
-{"id": 2, "ts": 1797629713.2244759, "type": "enqueued", "mission_id": "JOB-102", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-102"}}
-{"id": 3, "ts": 1797629713.2246375, "type": "enqueued", "mission_id": "JOB-103", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-103"}}
-{"id": 4, "ts": 1797629713.2249515, "type": "enqueued", "mission_id": "JOB-104", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-104"}}
-{"id": 5, "ts": 1797629713.2251985, "type": "enqueued", "mission_id": "JOB-105", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-105"}}
-{"id": 6, "ts": 1797629713.225355, "type": "enqueued", "mission_id": "JOB-106", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-106"}}
-{"id": 7, "ts": 1797629713.2254949, "type": "enqueued", "mission_id": "JOB-107", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-107"}}
-{"id": 8, "ts": 1797629713.379378, "type": "dispatcher_started", "mission_id": null, "worker_id": null, "data": {"adopted_workers": [], "pid": 1411}}
-{"id": 9, "ts": 1797629713.3806093, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-1", "data": {"family": "claude_code", "pid": 1412}}
-{"id": 10, "ts": 1797629713.3831794, "type": "worker_spawned", "mission_id": null, "worker_id": "claude_code-1", "data": {"family": "claude_code", "pid": 1412}}
-{"id": 11, "ts": 1797629713.3910482, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-2", "data": {"family": "claude_code", "pid": 1413}}
-{"id": 12, "ts": 1797629713.391596, "type": "worker_spawned", "mission_id": null, "worker_id": "claude_code-2", "data": {"family": "claude_code", "pid": 1413}}
-{"id": 13, "ts": 1797629713.399151, "type": "worker_started", "mission_id": null, "worker_id": "codex-1", "data": {"family": "codex", "pid": 1414}}
-{"id": 14, "ts": 1797629713.4031963, "type": "worker_spawned", "mission_id": null, "worker_id": "codex-1", "data": {"family": "codex", "pid": 1414}}
-{"id": 15, "ts": 1797629713.4037988, "type": "worker_started", "mission_id": null, "worker_id": "codex-2", "data": {"family": "codex", "pid": 1415}}
-{"id": 16, "ts": 1797629713.407146, "type": "worker_spawned", "mission_id": null, "worker_id": "codex-2", "data": {"family": "codex", "pid": 1415}}
-{"id": 17, "ts": 1797629713.4154756, "type": "worker_started", "mission_id": null, "worker_id": "openai-1", "data": {"family": "openai", "pid": 1416}}
-{"id": 18, "ts": 1797629713.415833, "type": "worker_spawned", "mission_id": null, "worker_id": "openai-1", "data": {"family": "openai", "pid": 1416}}
-{"id": 19, "ts": 1797629713.4191244, "type": "worker_started", "mission_id": null, "worker_id": "openai-2", "data": {"family": "openai", "pid": 1417}}
-{"id": 20, "ts": 1797629713.4194586, "type": "worker_spawned", "mission_id": null, "worker_id": "openai-2", "data": {"family": "openai", "pid": 1417}}
-{"id": 21, "ts": 1797629713.7392433, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-1", "data": {"family": "claude_code", "pid": 1412}}
-{"id": 22, "ts": 1797629713.7740014, "type": "worker_started", "mission_id": null, "worker_id": "codex-2", "data": {"family": "codex", "pid": 1415}}
-{"id": 23, "ts": 1797629713.777919, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-2", "data": {"family": "claude_code", "pid": 1413}}
-{"id": 24, "ts": 1797629713.78299, "type": "worker_started", "mission_id": null, "worker_id": "codex-1", "data": {"family": "codex", "pid": 1414}}
-{"id": 25, "ts": 1797629713.7970958, "type": "worker_started", "mission_id": null, "worker_id": "openai-1", "data": {"family": "openai", "pid": 1416}}
-{"id": 26, "ts": 1797629713.8117359, "type": "worker_started", "mission_id": null, "worker_id": "openai-2", "data": {"family": "openai", "pid": 1417}}
-{"id": 27, "ts": 1797629713.8205326, "type": "claimed", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"family": "claude_code", "token": 1}}
-{"id": 28, "ts": 1797629713.8599534, "type": "claimed", "mission_id": "JOB-102", "worker_id": "claude_code-2", "data": {"family": "claude_code", "token": 1}}
-{"id": 29, "ts": 1797629713.8611512, "type": "step_done", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"step": "check_stock", "token": 1}}
-{"id": 30, "ts": 1797629713.863676, "type": "fault_injected", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"family": "claude_code", "fault": "freeze_then_wake", "injected": true, "step": "open_work_order"}}
-{"id": 31, "ts": 1797629713.865471, "type": "claimed", "mission_id": "JOB-103", "worker_id": "codex-1", "data": {"family": "codex", "token": 1}}
-{"id": 32, "ts": 1797629713.8699212, "type": "claimed", "mission_id": "JOB-104", "worker_id": "openai-1", "data": {"family": "openai", "token": 1}}
-{"id": 33, "ts": 1797629713.8810208, "type": "fault_injected", "mission_id": "JOB-104", "worker_id": "openai-1", "data": {"family": "openai", "fault": "usage_limit", "injected": true, "step": "check_stock"}}
-{"id": 34, "ts": 1797629713.8812702, "type": "family_cooldown", "mission_id": null, "worker_id": null, "data": {"family": "openai", "until": 1797629721.8812096, "workers": ["openai-1", "openai-2"]}}
-{"id": 35, "ts": 1797629713.881488, "type": "released", "mission_id": "JOB-104", "worker_id": "openai-1", "data": {"reason": "usage_limit"}}
-{"id": 36, "ts": 1797629713.881626, "type": "usage_limited", "mission_id": "JOB-104", "worker_id": "openai-1", "data": {"cooldown": 8.0, "detail": "injected usage limit", "family": "openai", "step": "check_stock"}}
-{"id": 37, "ts": 1797629713.882606, "type": "step_done", "mission_id": "JOB-102", "worker_id": "claude_code-2", "data": {"step": "check_stock", "token": 1}}
-{"id": 38, "ts": 1797629713.8846486, "type": "step_done", "mission_id": "JOB-103", "worker_id": "codex-1", "data": {"step": "check_stock", "token": 1}}
-{"id": 39, "ts": 1797629713.8956392, "type": "claimed", "mission_id": "JOB-104", "worker_id": "codex-2", "data": {"family": "codex", "token": 2}}
-{"id": 40, "ts": 1797629713.9025853, "type": "step_done", "mission_id": "JOB-104", "worker_id": "codex-2", "data": {"step": "check_stock", "token": 2}}
-{"id": 41, "ts": 1797629714.2888334, "type": "step_done", "mission_id": "JOB-102", "worker_id": "claude_code-2", "data": {"step": "open_work_order", "token": 1}}
-{"id": 42, "ts": 1797629714.2900438, "type": "step_done", "mission_id": "JOB-103", "worker_id": "codex-1", "data": {"step": "open_work_order", "token": 1}}
-{"id": 43, "ts": 1797629714.308273, "type": "step_done", "mission_id": "JOB-104", "worker_id": "codex-2", "data": {"step": "open_work_order", "token": 2}}
-{"id": 44, "ts": 1797629714.6938665, "type": "step_done", "mission_id": "JOB-102", "worker_id": "claude_code-2", "data": {"step": "reserve_parts", "token": 1}}
-{"id": 45, "ts": 1797629714.6953373, "type": "step_done", "mission_id": "JOB-103", "worker_id": "codex-1", "data": {"step": "reserve_parts", "token": 1}}
-{"id": 46, "ts": 1797629714.6960466, "type": "fault_injected", "mission_id": "JOB-103", "worker_id": "codex-1", "data": {"family": "codex", "fault": "bad_output", "injected": true, "step": "bill_customer"}}
-{"id": 47, "ts": 1797629714.711558, "type": "step_done", "mission_id": "JOB-104", "worker_id": "codex-2", "data": {"step": "reserve_parts", "token": 2}}
-{"id": 48, "ts": 1797629715.0986447, "type": "step_done", "mission_id": "JOB-102", "worker_id": "claude_code-2", "data": {"step": "bill_customer", "token": 1}}
-{"id": 49, "ts": 1797629715.0992737, "type": "fault_injected", "mission_id": "JOB-102", "worker_id": "claude_code-2", "data": {"family": "claude_code", "fault": "crash_after_effect", "injected": true, "step": "notify_customer"}}
-{"id": 50, "ts": 1797629715.1001697, "type": "step_done", "mission_id": "JOB-103", "worker_id": "codex-1", "data": {"step": "bill_customer", "token": 1}}
-{"id": 51, "ts": 1797629715.1148534, "type": "step_done", "mission_id": "JOB-104", "worker_id": "codex-2", "data": {"step": "bill_customer", "token": 2}}
-{"id": 52, "ts": 1797629715.5058403, "type": "step_done", "mission_id": "JOB-103", "worker_id": "codex-1", "data": {"step": "notify_customer", "token": 1}}
-{"id": 53, "ts": 1797629715.5062432, "type": "submitted", "mission_id": "JOB-103", "worker_id": "codex-1", "data": {"family": "codex", "token": 1}}
-{"id": 54, "ts": 1797629715.5066595, "type": "claimed", "mission_id": "JOB-105", "worker_id": "codex-1", "data": {"family": "codex", "token": 1}}
-{"id": 55, "ts": 1797629715.5122175, "type": "step_done", "mission_id": "JOB-105", "worker_id": "codex-1", "data": {"step": "check_stock", "token": 1}}
-{"id": 56, "ts": 1797629715.5175664, "type": "step_done", "mission_id": "JOB-104", "worker_id": "codex-2", "data": {"step": "notify_customer", "token": 2}}
-{"id": 57, "ts": 1797629715.517879, "type": "submitted", "mission_id": "JOB-104", "worker_id": "codex-2", "data": {"family": "codex", "token": 2}}
-{"id": 58, "ts": 1797629715.518163, "type": "claimed", "mission_id": "JOB-106", "worker_id": "codex-2", "data": {"family": "codex", "token": 1}}
-{"id": 59, "ts": 1797629715.5221443, "type": "step_done", "mission_id": "JOB-106", "worker_id": "codex-2", "data": {"step": "check_stock", "token": 1}}
-{"id": 60, "ts": 1797629715.6738155, "type": "silent_exit_detected", "mission_id": null, "worker_id": "claude_code-2", "data": {"family": "claude_code", "pid": 1413}}
-{"id": 61, "ts": 1797629715.6746225, "type": "requeued", "mission_id": "JOB-102", "worker_id": "claude_code-2", "data": {"reason": "silent_exit_detected"}}
-{"id": 62, "ts": 1797629715.6758175, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-3", "data": {"family": "claude_code", "pid": 1427}}
-{"id": 63, "ts": 1797629715.6791797, "type": "worker_spawned", "mission_id": null, "worker_id": "claude_code-3", "data": {"family": "claude_code", "pid": 1427}}
-{"id": 64, "ts": 1797629715.6963744, "type": "verification_failed", "mission_id": "JOB-103", "worker_id": null, "data": {"attempt": 0, "findings": ["invoice INV-2008 is 376.00, expected 291.00"], "root_id": "JOB-103"}}
-{"id": 65, "ts": 1797629715.696828, "type": "mission_correcting", "mission_id": "JOB-103", "worker_id": null, "data": {}}
-{"id": 66, "ts": 1797629715.697124, "type": "enqueued", "mission_id": "m-a885a337", "worker_id": null, "data": {"attempt": 1, "kind": "correct_invoice", "root_id": "JOB-103"}}
-{"id": 67, "ts": 1797629715.6973257, "type": "correction_enqueued", "mission_id": "JOB-103", "worker_id": null, "data": {"attempt": 1, "excluded_families": ["codex"], "findings": ["invoice INV-2008 is 376.00, expected 291.00"]}}
-{"id": 68, "ts": 1797629715.70322, "type": "verification_passed", "mission_id": "JOB-104", "worker_id": null, "data": {"attempt": 0, "root_id": "JOB-104"}}
-{"id": 69, "ts": 1797629715.7035534, "type": "mission_done", "mission_id": "JOB-104", "worker_id": null, "data": {}}
-{"id": 70, "ts": 1797629715.7038186, "type": "delivered", "mission_id": "JOB-104", "worker_id": null, "data": {"amount": 91.6, "corrections": 0, "invoice": "INV-2009", "work_order": "WO-3008"}}
-{"id": 71, "ts": 1797629715.7040443, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-104 delivered: work order WO-3008, invoice INV-2009 for 91.60."}}
-{"id": 72, "ts": 1797629715.7891817, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-3", "data": {"family": "claude_code", "pid": 1427}}
-{"id": 73, "ts": 1797629715.815051, "type": "claimed", "mission_id": "JOB-102", "worker_id": "claude_code-3", "data": {"family": "claude_code", "token": 2}}
-{"id": 74, "ts": 1797629715.8251271, "type": "step_skipped_checkpoint", "mission_id": "JOB-102", "worker_id": "claude_code-3", "data": {"step": "check_stock"}}
-{"id": 75, "ts": 1797629715.8254292, "type": "step_skipped_checkpoint", "mission_id": "JOB-102", "worker_id": "claude_code-3", "data": {"step": "open_work_order"}}
-{"id": 76, "ts": 1797629715.8255978, "type": "step_skipped_checkpoint", "mission_id": "JOB-102", "worker_id": "claude_code-3", "data": {"step": "reserve_parts"}}
-{"id": 77, "ts": 1797629715.8258011, "type": "step_skipped_checkpoint", "mission_id": "JOB-102", "worker_id": "claude_code-3", "data": {"step": "bill_customer"}}
-{"id": 78, "ts": 1797629715.916119, "type": "step_done", "mission_id": "JOB-105", "worker_id": "codex-1", "data": {"step": "open_work_order", "token": 1}}
-{"id": 79, "ts": 1797629715.9255552, "type": "step_done", "mission_id": "JOB-106", "worker_id": "codex-2", "data": {"step": "open_work_order", "token": 1}}
-{"id": 80, "ts": 1797629716.2291727, "type": "duplicate_suppressed", "mission_id": "JOB-102", "worker_id": "claude_code-3", "data": {"response": {"id": 1, "replayed": true}, "step": "notify_customer"}}
-{"id": 81, "ts": 1797629716.2296932, "type": "step_done", "mission_id": "JOB-102", "worker_id": "claude_code-3", "data": {"step": "notify_customer", "token": 2}}
-{"id": 82, "ts": 1797629716.229979, "type": "submitted", "mission_id": "JOB-102", "worker_id": "claude_code-3", "data": {"family": "claude_code", "token": 2}}
-{"id": 83, "ts": 1797629716.2302334, "type": "claimed", "mission_id": "JOB-107", "worker_id": "claude_code-3", "data": {"family": "claude_code", "token": 1}}
-{"id": 84, "ts": 1797629716.2340157, "type": "dispatcher_killed", "mission_id": null, "worker_id": null, "data": {"by": "fault_demo", "pid": 1411}}
-{"id": 85, "ts": 1797629716.2364032, "type": "step_done", "mission_id": "JOB-107", "worker_id": "claude_code-3", "data": {"step": "check_stock", "token": 1}}
-{"id": 86, "ts": 1797629716.3193748, "type": "step_done", "mission_id": "JOB-105", "worker_id": "codex-1", "data": {"step": "reserve_parts", "token": 1}}
-{"id": 87, "ts": 1797629716.3197477, "type": "fault_injected", "mission_id": "JOB-105", "worker_id": "codex-1", "data": {"family": "codex", "fault": "freeze", "injected": true, "step": "bill_customer"}}
-{"id": 88, "ts": 1797629716.3285837, "type": "step_done", "mission_id": "JOB-106", "worker_id": "codex-2", "data": {"step": "reserve_parts", "token": 1}}
-{"id": 89, "ts": 1797629716.3290756, "type": "fault_injected", "mission_id": "JOB-106", "worker_id": "codex-2", "data": {"family": "codex", "fault": "bad_output", "injected": true, "step": "bill_customer"}}
-{"id": 90, "ts": 1797629716.6402023, "type": "step_done", "mission_id": "JOB-107", "worker_id": "claude_code-3", "data": {"step": "open_work_order", "token": 1}}
-{"id": 91, "ts": 1797629716.6406922, "type": "fault_injected", "mission_id": "JOB-107", "worker_id": "claude_code-3", "data": {"family": "claude_code", "fault": "stall", "injected": true, "step": "reserve_parts"}}
-{"id": 92, "ts": 1797629716.7323525, "type": "step_done", "mission_id": "JOB-106", "worker_id": "codex-2", "data": {"step": "bill_customer", "token": 1}}
-{"id": 93, "ts": 1797629717.136091, "type": "step_done", "mission_id": "JOB-106", "worker_id": "codex-2", "data": {"step": "notify_customer", "token": 1}}
-{"id": 94, "ts": 1797629717.136535, "type": "submitted", "mission_id": "JOB-106", "worker_id": "codex-2", "data": {"family": "codex", "token": 1}}
-{"id": 95, "ts": 1797629717.8686302, "type": "dispatcher_started", "mission_id": null, "worker_id": null, "data": {"adopted_workers": ["claude_code-1", "claude_code-3", "codex-1", "codex-2", "openai-1", "openai-2"], "pid": 1429}}
-{"id": 96, "ts": 1797629717.8694158, "type": "requeued", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"reason": "lease_expired", "token": 1}}
-{"id": 97, "ts": 1797629717.8739748, "type": "fence_revoked", "mission_id": "JOB-101", "worker_id": null, "data": {"registered": 2, "token": 1}}
-{"id": 98, "ts": 1797629717.8846688, "type": "verification_passed", "mission_id": "JOB-102", "worker_id": null, "data": {"attempt": 0, "root_id": "JOB-102"}}
-{"id": 99, "ts": 1797629717.8849907, "type": "mission_done", "mission_id": "JOB-102", "worker_id": null, "data": {}}
-{"id": 100, "ts": 1797629717.8851848, "type": "delivered", "mission_id": "JOB-102", "worker_id": null, "data": {"amount": 185.4, "corrections": 0, "invoice": "INV-2007", "work_order": "WO-3006"}}
-{"id": 101, "ts": 1797629717.8853698, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-102 delivered: work order WO-3006, invoice INV-2007 for 185.40."}}
-{"id": 102, "ts": 1797629717.890977, "type": "verification_failed", "mission_id": "JOB-106", "worker_id": null, "data": {"attempt": 0, "findings": ["invoice INV-2010 is 181.00, expected 96.00"], "root_id": "JOB-106"}}
-{"id": 103, "ts": 1797629717.8912184, "type": "mission_correcting", "mission_id": "JOB-106", "worker_id": null, "data": {}}
-{"id": 104, "ts": 1797629717.891493, "type": "enqueued", "mission_id": "m-39f744b1", "worker_id": null, "data": {"attempt": 1, "kind": "correct_invoice", "root_id": "JOB-106"}}
-{"id": 105, "ts": 1797629717.8916805, "type": "correction_enqueued", "mission_id": "JOB-106", "worker_id": null, "data": {"attempt": 1, "excluded_families": ["codex"], "findings": ["invoice INV-2010 is 181.00, expected 96.00"]}}
-{"id": 106, "ts": 1797629717.9380124, "type": "claimed", "mission_id": "JOB-101", "worker_id": "codex-2", "data": {"family": "codex", "token": 2}}
-{"id": 107, "ts": 1797629717.9415696, "type": "step_skipped_checkpoint", "mission_id": "JOB-101", "worker_id": "codex-2", "data": {"step": "check_stock"}}
-{"id": 108, "ts": 1797629718.3450089, "type": "step_done", "mission_id": "JOB-101", "worker_id": "codex-2", "data": {"step": "open_work_order", "token": 2}}
-{"id": 109, "ts": 1797629718.748563, "type": "step_done", "mission_id": "JOB-101", "worker_id": "codex-2", "data": {"step": "reserve_parts", "token": 2}}
-{"id": 110, "ts": 1797629719.1449575, "type": "requeued", "mission_id": "JOB-105", "worker_id": "codex-1", "data": {"reason": "lease_expired", "token": 1}}
-{"id": 111, "ts": 1797629719.147817, "type": "fence_revoked", "mission_id": "JOB-105", "worker_id": null, "data": {"registered": 2, "token": 1}}
-{"id": 112, "ts": 1797629719.151421, "type": "step_done", "mission_id": "JOB-101", "worker_id": "codex-2", "data": {"step": "bill_customer", "token": 2}}
-{"id": 113, "ts": 1797629719.5547612, "type": "step_done", "mission_id": "JOB-101", "worker_id": "codex-2", "data": {"step": "notify_customer", "token": 2}}
-{"id": 114, "ts": 1797629719.5551195, "type": "submitted", "mission_id": "JOB-101", "worker_id": "codex-2", "data": {"family": "codex", "token": 2}}
-{"id": 115, "ts": 1797629719.5553765, "type": "claimed", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"family": "codex", "token": 2}}
-{"id": 116, "ts": 1797629719.5570982, "type": "step_skipped_checkpoint", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"step": "check_stock"}}
-{"id": 117, "ts": 1797629719.5573273, "type": "step_skipped_checkpoint", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"step": "open_work_order"}}
-{"id": 118, "ts": 1797629719.557504, "type": "step_skipped_checkpoint", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"step": "reserve_parts"}}
-{"id": 119, "ts": 1797629719.6563134, "type": "verification_passed", "mission_id": "JOB-101", "worker_id": null, "data": {"attempt": 0, "root_id": "JOB-101"}}
-{"id": 120, "ts": 1797629719.6568515, "type": "mission_done", "mission_id": "JOB-101", "worker_id": null, "data": {}}
-{"id": 121, "ts": 1797629719.6570966, "type": "delivered", "mission_id": "JOB-101", "worker_id": null, "data": {"amount": 131.9, "corrections": 0, "invoice": "INV-2011", "work_order": "WO-3012"}}
-{"id": 122, "ts": 1797629719.6573024, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-101 delivered: work order WO-3012, invoice INV-2011 for 131.90."}}
-{"id": 123, "ts": 1797629719.8643217, "type": "worker_woke", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"step": "open_work_order", "token": 1}}
-{"id": 124, "ts": 1797629719.9611726, "type": "step_done", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"step": "bill_customer", "token": 2}}
-{"id": 125, "ts": 1797629720.1592555, "type": "frozen_worker_killed", "mission_id": null, "worker_id": "codex-1", "data": {"family": "codex", "pid": 1414}}
-{"id": 126, "ts": 1797629720.1604352, "type": "worker_started", "mission_id": null, "worker_id": "codex-3", "data": {"family": "codex", "pid": 1430}}
-{"id": 127, "ts": 1797629720.163154, "type": "worker_spawned", "mission_id": null, "worker_id": "codex-3", "data": {"family": "codex", "pid": 1430}}
-{"id": 128, "ts": 1797629720.2655926, "type": "worker_started", "mission_id": null, "worker_id": "codex-3", "data": {"family": "codex", "pid": 1430}}
-{"id": 129, "ts": 1797629720.2680275, "type": "stale_write_rejected", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"detail": "stale fencing token 1 for JOB-101; current is 2", "step": "open_work_order", "token": 1}}
-{"id": 130, "ts": 1797629720.2700927, "type": "claimed", "mission_id": "m-a885a337", "worker_id": "claude_code-1", "data": {"family": "claude_code", "token": 1}}
-{"id": 131, "ts": 1797629720.2745323, "type": "step_done", "mission_id": "m-a885a337", "worker_id": "claude_code-1", "data": {"step": "check_stock", "token": 1}}
-{"id": 132, "ts": 1797629720.277648, "type": "step_done", "mission_id": "m-a885a337", "worker_id": "claude_code-1", "data": {"step": "void_invoice", "token": 1}}
-{"id": 133, "ts": 1797629720.3644676, "type": "step_done", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"step": "notify_customer", "token": 2}}
-{"id": 134, "ts": 1797629720.3647456, "type": "submitted", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"family": "codex", "token": 2}}
-{"id": 135, "ts": 1797629720.4205978, "type": "verification_passed", "mission_id": "JOB-105", "worker_id": null, "data": {"attempt": 0, "root_id": "JOB-105"}}
-{"id": 136, "ts": 1797629720.4212925, "type": "mission_done", "mission_id": "JOB-105", "worker_id": null, "data": {}}
-{"id": 137, "ts": 1797629720.4217014, "type": "delivered", "mission_id": "JOB-105", "worker_id": null, "data": {"amount": 235.9, "corrections": 0, "invoice": "INV-2012", "work_order": "WO-3009"}}
-{"id": 138, "ts": 1797629720.4219432, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-105 delivered: work order WO-3009, invoice INV-2012 for 235.90."}}
-{"id": 139, "ts": 1797629720.6820962, "type": "step_done", "mission_id": "m-a885a337", "worker_id": "claude_code-1", "data": {"step": "reissue_invoice", "token": 1}}
-{"id": 140, "ts": 1797629720.6825838, "type": "submitted", "mission_id": "m-a885a337", "worker_id": "claude_code-1", "data": {"family": "claude_code", "token": 1}}
-{"id": 141, "ts": 1797629720.6829948, "type": "claimed", "mission_id": "m-39f744b1", "worker_id": "claude_code-1", "data": {"family": "claude_code", "token": 1}}
-{"id": 142, "ts": 1797629720.687967, "type": "step_done", "mission_id": "m-39f744b1", "worker_id": "claude_code-1", "data": {"step": "check_stock", "token": 1}}
-{"id": 143, "ts": 1797629720.6913624, "type": "step_done", "mission_id": "m-39f744b1", "worker_id": "claude_code-1", "data": {"step": "void_invoice", "token": 1}}
-{"id": 144, "ts": 1797629720.6919007, "type": "fault_injected", "mission_id": "m-39f744b1", "worker_id": "claude_code-1", "data": {"family": "claude_code", "fault": "bad_output", "injected": true, "step": "reissue_invoice"}}
-{"id": 145, "ts": 1797629720.9357178, "type": "verification_passed", "mission_id": "m-a885a337", "worker_id": null, "data": {"attempt": 1, "root_id": "JOB-103"}}
-{"id": 146, "ts": 1797629720.936204, "type": "mission_done", "mission_id": "m-a885a337", "worker_id": null, "data": {}}
-{"id": 147, "ts": 1797629720.9364154, "type": "mission_done", "mission_id": "JOB-103", "worker_id": null, "data": {}}
-{"id": 148, "ts": 1797629720.9366364, "type": "delivered", "mission_id": "JOB-103", "worker_id": null, "data": {"amount": 291.0, "corrections": 1, "invoice": "INV-2013", "work_order": "WO-3007"}}
-{"id": 149, "ts": 1797629720.9368732, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-103 delivered: work order WO-3007, invoice INV-2013 for 291.00."}}
-{"id": 150, "ts": 1797629721.0959141, "type": "step_done", "mission_id": "m-39f744b1", "worker_id": "claude_code-1", "data": {"step": "reissue_invoice", "token": 1}}
-{"id": 151, "ts": 1797629721.0962229, "type": "submitted", "mission_id": "m-39f744b1", "worker_id": "claude_code-1", "data": {"family": "claude_code", "token": 1}}
-{"id": 152, "ts": 1797629721.1951218, "type": "verification_failed", "mission_id": "m-39f744b1", "worker_id": null, "data": {"attempt": 1, "findings": ["invoice INV-2014 is 181.00, expected 96.00"], "root_id": "JOB-106"}}
-{"id": 153, "ts": 1797629721.1956, "type": "mission_failed_verification", "mission_id": "m-39f744b1", "worker_id": null, "data": {}}
-{"id": 154, "ts": 1797629721.1958408, "type": "mission_correcting", "mission_id": "JOB-106", "worker_id": null, "data": {}}
-{"id": 155, "ts": 1797629721.1963222, "type": "enqueued", "mission_id": "m-98d66cc1", "worker_id": null, "data": {"attempt": 2, "kind": "correct_invoice", "root_id": "JOB-106"}}
-{"id": 156, "ts": 1797629721.1965444, "type": "correction_enqueued", "mission_id": "JOB-106", "worker_id": null, "data": {"attempt": 2, "excluded_families": ["claude_code", "codex"], "findings": ["invoice INV-2014 is 181.00, expected 96.00"]}}
-{"id": 157, "ts": 1797629721.8916323, "type": "cooldown_over", "mission_id": null, "worker_id": "openai-2", "data": {}}
-{"id": 158, "ts": 1797629721.8925076, "type": "claimed", "mission_id": "m-98d66cc1", "worker_id": "openai-2", "data": {"family": "openai", "token": 1}}
-{"id": 159, "ts": 1797629721.8946166, "type": "cooldown_over", "mission_id": null, "worker_id": "openai-1", "data": {}}
-{"id": 160, "ts": 1797629721.9056304, "type": "step_done", "mission_id": "m-98d66cc1", "worker_id": "openai-2", "data": {"step": "check_stock", "token": 1}}
-{"id": 161, "ts": 1797629721.911851, "type": "step_done", "mission_id": "m-98d66cc1", "worker_id": "openai-2", "data": {"step": "void_invoice", "token": 1}}
-{"id": 162, "ts": 1797629721.91252, "type": "fault_injected", "mission_id": "m-98d66cc1", "worker_id": "openai-2", "data": {"family": "openai", "fault": "bad_output", "injected": true, "step": "reissue_invoice"}}
-{"id": 163, "ts": 1797629722.3178363, "type": "step_done", "mission_id": "m-98d66cc1", "worker_id": "openai-2", "data": {"step": "reissue_invoice", "token": 1}}
-{"id": 164, "ts": 1797629722.318634, "type": "submitted", "mission_id": "m-98d66cc1", "worker_id": "openai-2", "data": {"family": "openai", "token": 1}}
-{"id": 165, "ts": 1797629722.4607565, "type": "verification_failed", "mission_id": "m-98d66cc1", "worker_id": null, "data": {"attempt": 2, "findings": ["invoice INV-2015 is 181.00, expected 96.00"], "root_id": "JOB-106"}}
-{"id": 166, "ts": 1797629722.4613357, "type": "mission_failed_verification", "mission_id": "m-98d66cc1", "worker_id": null, "data": {}}
-{"id": 167, "ts": 1797629722.461626, "type": "mission_escalated", "mission_id": "JOB-106", "worker_id": null, "data": {"findings": ["invoice INV-2015 is 181.00, expected 96.00"]}}
-{"id": 168, "ts": 1797629722.4619827, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-106 needs a person: 2 correction rounds failed. Open findings: invoice INV-2015 is 181.00, expected 96.00. Evidence: {\"work_orders\": [{\"id\": \"WO-3010\", \"description\": \"Gasket kit for boiler 2\", \"status\": \"scheduled\", \"scheduled_for\": \"2026-12-23\", \"assigned_to\": \"Team Green\", \"root_id\": \"JOB-106\"}], \"reservations\": [{\"id\": 6, \"root_id\": \"JOB-106\", \"item_id\": \"SKU-1006\", \"location\": \"Warehouse A\", \"qty\": 10}], \"invoices\": [{\"id\": \"INV-2010\", \"customer\": \"Customer Two\", \"amount\": 181.0, \"due_date\": \"2026-12-23\", \"status\": \"void\", \"lines\": \"[{\\\"description\\\": \\\"10 x SKU-1006\\\", \\\"amount\\\": 11.0}, {\\\"description\\\": \\\"Labour 1.0 h (+1 h)\\\", \\\"amount\\\": 170.0}]\", \"root_id\": \"JOB-106\"}, {\"id\": \"INV-2014\", \"customer\": \"Customer Two\", \"amount\": 181.0, \"due_date\": \"2026-12-23\", \"status\": \"void\", \"lines\": \"[{\\\"description\\\": \\\"10 x SKU-1006\\\", \\\"amount\\\": 11.0}, {\\\"description\\\": \\\"Labour 1.0 h (+1 h)\\\", \\\"amount\\\": 170.0}]\", \"root_id\": \"JOB-106\"}, {\"id\": \"INV-2015\", \"customer\": \"Customer Two\", \"amount\": 181.0, \"due_date\": \"2026-12-23\", \"status\": \"open\", \"lines\": \"[{\\\"description\\\": \\\"10 x SKU-1006\\\", \\\"amount\\\": 11.0}, {\\\"description\\\": \\\"Labour 1.0 h (+1 h)\\\", \\\"amount\\\": 170.0}]\", \"root_id\": \"JOB-106\"}], \"notifications\": [{\"id\": 4, \"root_id\": \"JOB-106\", \"customer\": \"Customer Two\", \"message\": \"Your visit \\\"Gasket kit for boiler 2\\\" is booked for 2026-12-23 with Team Green.\"}]}"}}
-{"id": 169, "ts": 1797629724.7190807, "type": "stalled_worker_killed", "mission_id": null, "worker_id": "claude_code-3", "data": {"family": "claude_code", "heartbeat_age": 0.4, "pid": 1427, "stalled_for": 8.1}}
-{"id": 170, "ts": 1797629724.7193317, "type": "requeued", "mission_id": "JOB-107", "worker_id": "claude_code-3", "data": {"reason": "stalled_worker_killed"}}
-{"id": 171, "ts": 1797629724.7200828, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-4", "data": {"family": "claude_code", "pid": 1432}}
-{"id": 172, "ts": 1797629724.7204525, "type": "worker_spawned", "mission_id": null, "worker_id": "claude_code-4", "data": {"family": "claude_code", "pid": 1432}}
-{"id": 173, "ts": 1797629724.7235754, "type": "claimed", "mission_id": "JOB-107", "worker_id": "openai-2", "data": {"family": "openai", "token": 2}}
-{"id": 174, "ts": 1797629724.7263918, "type": "step_skipped_checkpoint", "mission_id": "JOB-107", "worker_id": "openai-2", "data": {"step": "check_stock"}}
-{"id": 175, "ts": 1797629724.726668, "type": "step_skipped_checkpoint", "mission_id": "JOB-107", "worker_id": "openai-2", "data": {"step": "open_work_order"}}
-{"id": 176, "ts": 1797629724.83325, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-4", "data": {"family": "claude_code", "pid": 1432}}
-{"id": 177, "ts": 1797629725.1302512, "type": "step_done", "mission_id": "JOB-107", "worker_id": "openai-2", "data": {"step": "reserve_parts", "token": 2}}
-{"id": 178, "ts": 1797629725.5337367, "type": "step_done", "mission_id": "JOB-107", "worker_id": "openai-2", "data": {"step": "bill_customer", "token": 2}}
-{"id": 179, "ts": 1797629725.9383254, "type": "step_done", "mission_id": "JOB-107", "worker_id": "openai-2", "data": {"step": "notify_customer", "token": 2}}
-{"id": 180, "ts": 1797629725.9389672, "type": "submitted", "mission_id": "JOB-107", "worker_id": "openai-2", "data": {"family": "openai", "token": 2}}
-{"id": 181, "ts": 1797629725.9815466, "type": "verification_passed", "mission_id": "JOB-107", "worker_id": null, "data": {"attempt": 0, "root_id": "JOB-107"}}
-{"id": 182, "ts": 1797629725.982086, "type": "mission_done", "mission_id": "JOB-107", "worker_id": null, "data": {}}
-{"id": 183, "ts": 1797629725.9823275, "type": "delivered", "mission_id": "JOB-107", "worker_id": null, "data": {"amount": 135.0, "corrections": 0, "invoice": "INV-2016", "work_order": "WO-3011"}}
-{"id": 184, "ts": 1797629725.9825423, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-107 delivered: work order WO-3011, invoice INV-2016 for 135.00."}}
+{"id": 1, "ts": 1797631683.8983111, "type": "enqueued", "mission_id": "JOB-101", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-101"}}
+{"id": 2, "ts": 1797631683.8986094, "type": "enqueued", "mission_id": "JOB-102", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-102"}}
+{"id": 3, "ts": 1797631683.898986, "type": "enqueued", "mission_id": "JOB-103", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-103"}}
+{"id": 4, "ts": 1797631683.89924, "type": "enqueued", "mission_id": "JOB-104", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-104"}}
+{"id": 5, "ts": 1797631683.8994455, "type": "enqueued", "mission_id": "JOB-105", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-105"}}
+{"id": 6, "ts": 1797631683.8997056, "type": "enqueued", "mission_id": "JOB-106", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-106"}}
+{"id": 7, "ts": 1797631683.9002929, "type": "enqueued", "mission_id": "JOB-107", "worker_id": null, "data": {"attempt": 0, "kind": "service_request", "root_id": "JOB-107"}}
+{"id": 8, "ts": 1797631684.0724506, "type": "dispatcher_started", "mission_id": null, "worker_id": null, "data": {"adopted_workers": [], "pid": 1589}}
+{"id": 9, "ts": 1797631684.0742862, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-1", "data": {"family": "claude_code", "pid": 1590}}
+{"id": 10, "ts": 1797631684.075854, "type": "worker_spawned", "mission_id": null, "worker_id": "claude_code-1", "data": {"family": "claude_code", "pid": 1590}}
+{"id": 11, "ts": 1797631684.087144, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-2", "data": {"family": "claude_code", "pid": 1591}}
+{"id": 12, "ts": 1797631684.0877573, "type": "worker_spawned", "mission_id": null, "worker_id": "claude_code-2", "data": {"family": "claude_code", "pid": 1591}}
+{"id": 13, "ts": 1797631684.091185, "type": "worker_started", "mission_id": null, "worker_id": "codex-1", "data": {"family": "codex", "pid": 1592}}
+{"id": 14, "ts": 1797631684.0951047, "type": "worker_spawned", "mission_id": null, "worker_id": "codex-1", "data": {"family": "codex", "pid": 1592}}
+{"id": 15, "ts": 1797631684.0996203, "type": "worker_started", "mission_id": null, "worker_id": "codex-2", "data": {"family": "codex", "pid": 1593}}
+{"id": 16, "ts": 1797631684.100111, "type": "worker_spawned", "mission_id": null, "worker_id": "codex-2", "data": {"family": "codex", "pid": 1593}}
+{"id": 17, "ts": 1797631684.1069922, "type": "worker_started", "mission_id": null, "worker_id": "openai-1", "data": {"family": "openai", "pid": 1594}}
+{"id": 18, "ts": 1797631684.1111484, "type": "worker_spawned", "mission_id": null, "worker_id": "openai-1", "data": {"family": "openai", "pid": 1594}}
+{"id": 19, "ts": 1797631684.1195772, "type": "worker_started", "mission_id": null, "worker_id": "openai-2", "data": {"family": "openai", "pid": 1595}}
+{"id": 20, "ts": 1797631684.1199937, "type": "worker_spawned", "mission_id": null, "worker_id": "openai-2", "data": {"family": "openai", "pid": 1595}}
+{"id": 21, "ts": 1797631684.5191875, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-1", "data": {"family": "claude_code", "pid": 1590}}
+{"id": 22, "ts": 1797631684.529912, "type": "worker_started", "mission_id": null, "worker_id": "claude_code-2", "data": {"family": "claude_code", "pid": 1591}}
+{"id": 23, "ts": 1797631684.5607042, "type": "worker_started", "mission_id": null, "worker_id": "codex-2", "data": {"family": "codex", "pid": 1593}}
+{"id": 24, "ts": 1797631684.568533, "type": "worker_started", "mission_id": null, "worker_id": "codex-1", "data": {"family": "codex", "pid": 1592}}
+{"id": 25, "ts": 1797631684.5794113, "type": "worker_started", "mission_id": null, "worker_id": "openai-1", "data": {"family": "openai", "pid": 1594}}
+{"id": 26, "ts": 1797631684.585137, "type": "worker_started", "mission_id": null, "worker_id": "openai-2", "data": {"family": "openai", "pid": 1595}}
+{"id": 27, "ts": 1797631684.6044455, "type": "claimed", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"family": "claude_code", "token": 1}}
+{"id": 28, "ts": 1797631684.640929, "type": "claimed", "mission_id": "JOB-102", "worker_id": "codex-1", "data": {"family": "codex", "token": 1}}
+{"id": 29, "ts": 1797631684.642302, "type": "claimed", "mission_id": "JOB-103", "worker_id": "claude_code-2", "data": {"family": "claude_code", "token": 1}}
+{"id": 30, "ts": 1797631684.6475904, "type": "claimed", "mission_id": "JOB-104", "worker_id": "openai-1", "data": {"family": "openai", "token": 1}}
+{"id": 31, "ts": 1797631684.653014, "type": "claimed", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"family": "codex", "token": 1}}
+{"id": 32, "ts": 1797631684.6609025, "type": "claimed", "mission_id": "JOB-106", "worker_id": "openai-2", "data": {"family": "openai", "token": 1}}
+{"id": 33, "ts": 1797631684.67332, "type": "fault_injected", "mission_id": "JOB-104", "worker_id": "openai-1", "data": {"family": "openai", "fault": "usage_limit", "injected": true, "step": "check_stock"}}
+{"id": 34, "ts": 1797631684.6737616, "type": "family_cooldown", "mission_id": null, "worker_id": null, "data": {"family": "openai", "until": 1797631692.6736925, "workers": ["openai-1", "openai-2"]}}
+{"id": 35, "ts": 1797631684.674209, "type": "released", "mission_id": "JOB-104", "worker_id": "openai-1", "data": {"reason": "usage_limit"}}
+{"id": 36, "ts": 1797631684.674479, "type": "usage_limited", "mission_id": "JOB-104", "worker_id": "openai-1", "data": {"cooldown": 8.0, "detail": "injected usage limit", "family": "openai", "step": "check_stock"}}
+{"id": 37, "ts": 1797631684.6833797, "type": "step_done", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"step": "check_stock", "token": 1}}
+{"id": 38, "ts": 1797631684.6850376, "type": "fault_injected", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"family": "claude_code", "fault": "freeze_then_wake", "injected": true, "step": "open_work_order"}}
+{"id": 39, "ts": 1797631684.6877646, "type": "step_done", "mission_id": "JOB-103", "worker_id": "claude_code-2", "data": {"step": "check_stock", "token": 1}}
+{"id": 40, "ts": 1797631684.6881707, "type": "step_done", "mission_id": "JOB-106", "worker_id": "openai-2", "data": {"step": "check_stock", "token": 1}}
+{"id": 41, "ts": 1797631684.6900098, "type": "step_done", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"step": "check_stock", "token": 1}}
+{"id": 42, "ts": 1797631684.6911113, "type": "step_done", "mission_id": "JOB-102", "worker_id": "codex-1", "data": {"step": "check_stock", "token": 1}}
+{"id": 43, "ts": 1797631685.0960495, "type": "step_done", "mission_id": "JOB-103", "worker_id": "claude_code-2", "data": {"step": "open_work_order", "token": 1}}
+{"id": 44, "ts": 1797631685.0975485, "type": "step_done", "mission_id": "JOB-106", "worker_id": "openai-2", "data": {"step": "open_work_order", "token": 1}}
+{"id": 45, "ts": 1797631685.0992074, "type": "step_done", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"step": "open_work_order", "token": 1}}
+{"id": 46, "ts": 1797631685.1053739, "type": "step_done", "mission_id": "JOB-102", "worker_id": "codex-1", "data": {"step": "open_work_order", "token": 1}}
+{"id": 47, "ts": 1797631685.5047638, "type": "step_done", "mission_id": "JOB-103", "worker_id": "claude_code-2", "data": {"step": "reserve_parts", "token": 1}}
+{"id": 48, "ts": 1797631685.5062892, "type": "fault_injected", "mission_id": "JOB-103", "worker_id": "claude_code-2", "data": {"family": "claude_code", "fault": "bad_output", "injected": true, "step": "bill_customer"}}
+{"id": 49, "ts": 1797631685.5088215, "type": "step_done", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"step": "reserve_parts", "token": 1}}
+{"id": 50, "ts": 1797631685.5095985, "type": "fault_injected", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"family": "codex", "fault": "freeze", "injected": true, "step": "bill_customer"}}
+{"id": 51, "ts": 1797631685.5108957, "type": "step_done", "mission_id": "JOB-102", "worker_id": "codex-1", "data": {"step": "reserve_parts", "token": 1}}
+{"id": 52, "ts": 1797631685.5202947, "type": "step_done", "mission_id": "JOB-106", "worker_id": "openai-2", "data": {"step": "reserve_parts", "token": 1}}
+{"id": 53, "ts": 1797631685.520872, "type": "fault_injected", "mission_id": "JOB-106", "worker_id": "openai-2", "data": {"family": "openai", "fault": "bad_output", "injected": true, "step": "bill_customer"}}
+{"id": 54, "ts": 1797631685.911136, "type": "step_done", "mission_id": "JOB-103", "worker_id": "claude_code-2", "data": {"step": "bill_customer", "token": 1}}
+{"id": 55, "ts": 1797631685.9155393, "type": "step_done", "mission_id": "JOB-102", "worker_id": "codex-1", "data": {"step": "bill_customer", "token": 1}}
+{"id": 56, "ts": 1797631685.9160712, "type": "fault_injected", "mission_id": "JOB-102", "worker_id": "codex-1", "data": {"family": "codex", "fault": "crash_after_effect", "injected": true, "step": "notify_customer"}}
+{"id": 57, "ts": 1797631685.9262776, "type": "step_done", "mission_id": "JOB-106", "worker_id": "openai-2", "data": {"step": "bill_customer", "token": 1}}
+{"id": 58, "ts": 1797631686.3160207, "type": "step_done", "mission_id": "JOB-103", "worker_id": "claude_code-2", "data": {"step": "notify_customer", "token": 1}}
+{"id": 59, "ts": 1797631686.3164995, "type": "submitted", "mission_id": "JOB-103", "worker_id": "claude_code-2", "data": {"family": "claude_code", "token": 1}}
+{"id": 60, "ts": 1797631686.3178282, "type": "claimed", "mission_id": "JOB-104", "worker_id": "claude_code-2", "data": {"family": "claude_code", "token": 2}}
+{"id": 61, "ts": 1797631686.324588, "type": "step_done", "mission_id": "JOB-104", "worker_id": "claude_code-2", "data": {"step": "check_stock", "token": 2}}
+{"id": 62, "ts": 1797631686.3298922, "type": "step_done", "mission_id": "JOB-106", "worker_id": "openai-2", "data": {"step": "notify_customer", "token": 1}}
+{"id": 63, "ts": 1797631686.3301756, "type": "submitted", "mission_id": "JOB-106", "worker_id": "openai-2", "data": {"family": "openai", "token": 1}}
+{"id": 64, "ts": 1797631686.375974, "type": "silent_exit_detected", "mission_id": null, "worker_id": "codex-1", "data": {"family": "codex", "pid": 1592}}
+{"id": 65, "ts": 1797631686.3763278, "type": "requeued", "mission_id": "JOB-102", "worker_id": "codex-1", "data": {"reason": "silent_exit_detected"}}
+{"id": 66, "ts": 1797631686.3770742, "type": "worker_started", "mission_id": null, "worker_id": "codex-3", "data": {"family": "codex", "pid": 1608}}
+{"id": 67, "ts": 1797631686.3772717, "type": "worker_spawned", "mission_id": null, "worker_id": "codex-3", "data": {"family": "codex", "pid": 1608}}
+{"id": 68, "ts": 1797631686.3919542, "type": "verification_failed", "mission_id": "JOB-103", "worker_id": null, "data": {"attempt": 0, "findings": ["invoice INV-2007 is 376.00, expected 291.00"], "root_id": "JOB-103"}}
+{"id": 69, "ts": 1797631686.3920293, "type": "mission_correcting", "mission_id": "JOB-103", "worker_id": null, "data": {}}
+{"id": 70, "ts": 1797631686.3921022, "type": "enqueued", "mission_id": "m-fbf3c44c", "worker_id": null, "data": {"attempt": 1, "kind": "correct_invoice", "root_id": "JOB-103"}}
+{"id": 71, "ts": 1797631686.392112, "type": "correction_enqueued", "mission_id": "JOB-103", "worker_id": null, "data": {"attempt": 1, "excluded_families": ["claude_code"], "findings": ["invoice INV-2007 is 376.00, expected 291.00"]}}
+{"id": 72, "ts": 1797631686.4183547, "type": "verification_failed", "mission_id": "JOB-106", "worker_id": null, "data": {"attempt": 0, "findings": ["invoice INV-2009 is 181.00, expected 96.00"], "root_id": "JOB-106"}}
+{"id": 73, "ts": 1797631686.4183939, "type": "mission_correcting", "mission_id": "JOB-106", "worker_id": null, "data": {}}
+{"id": 74, "ts": 1797631686.4184391, "type": "enqueued", "mission_id": "m-d8da8f2d", "worker_id": null, "data": {"attempt": 1, "kind": "correct_invoice", "root_id": "JOB-106"}}
+{"id": 75, "ts": 1797631686.418447, "type": "correction_enqueued", "mission_id": "JOB-106", "worker_id": null, "data": {"attempt": 1, "excluded_families": ["openai"], "findings": ["invoice INV-2009 is 181.00, expected 96.00"]}}
+{"id": 76, "ts": 1797631686.4943557, "type": "worker_started", "mission_id": null, "worker_id": "codex-3", "data": {"family": "codex", "pid": 1608}}
+{"id": 77, "ts": 1797631686.5207987, "type": "claimed", "mission_id": "JOB-102", "worker_id": "codex-3", "data": {"family": "codex", "token": 2}}
+{"id": 78, "ts": 1797631686.5254178, "type": "step_skipped_checkpoint", "mission_id": "JOB-102", "worker_id": "codex-3", "data": {"step": "check_stock"}}
+{"id": 79, "ts": 1797631686.525774, "type": "step_skipped_checkpoint", "mission_id": "JOB-102", "worker_id": "codex-3", "data": {"step": "open_work_order"}}
+{"id": 80, "ts": 1797631686.5259714, "type": "step_skipped_checkpoint", "mission_id": "JOB-102", "worker_id": "codex-3", "data": {"step": "reserve_parts"}}
+{"id": 81, "ts": 1797631686.526204, "type": "step_skipped_checkpoint", "mission_id": "JOB-102", "worker_id": "codex-3", "data": {"step": "bill_customer"}}
+{"id": 82, "ts": 1797631686.728391, "type": "step_done", "mission_id": "JOB-104", "worker_id": "claude_code-2", "data": {"step": "open_work_order", "token": 2}}
+{"id": 83, "ts": 1797631686.9141424, "type": "dispatcher_killed", "mission_id": null, "worker_id": null, "data": {"by": "fault_demo", "pid": 1589}}
+{"id": 84, "ts": 1797631686.9294689, "type": "duplicate_suppressed", "mission_id": "JOB-102", "worker_id": "codex-3", "data": {"response": {"id": 2, "replayed": true}, "step": "notify_customer"}}
+{"id": 85, "ts": 1797631686.9299445, "type": "step_done", "mission_id": "JOB-102", "worker_id": "codex-3", "data": {"step": "notify_customer", "token": 2}}
+{"id": 86, "ts": 1797631686.930201, "type": "submitted", "mission_id": "JOB-102", "worker_id": "codex-3", "data": {"family": "codex", "token": 2}}
+{"id": 87, "ts": 1797631686.9305317, "type": "claimed", "mission_id": "JOB-107", "worker_id": "codex-3", "data": {"family": "codex", "token": 1}}
+{"id": 88, "ts": 1797631686.9372888, "type": "step_done", "mission_id": "JOB-107", "worker_id": "codex-3", "data": {"step": "check_stock", "token": 1}}
+{"id": 89, "ts": 1797631687.13337, "type": "step_done", "mission_id": "JOB-104", "worker_id": "claude_code-2", "data": {"step": "reserve_parts", "token": 2}}
+{"id": 90, "ts": 1797631687.3417177, "type": "step_done", "mission_id": "JOB-107", "worker_id": "codex-3", "data": {"step": "open_work_order", "token": 1}}
+{"id": 91, "ts": 1797631687.342286, "type": "fault_injected", "mission_id": "JOB-107", "worker_id": "codex-3", "data": {"family": "codex", "fault": "stall", "injected": true, "step": "reserve_parts"}}
+{"id": 92, "ts": 1797631687.5377285, "type": "step_done", "mission_id": "JOB-104", "worker_id": "claude_code-2", "data": {"step": "bill_customer", "token": 2}}
+{"id": 93, "ts": 1797631687.9413984, "type": "step_done", "mission_id": "JOB-104", "worker_id": "claude_code-2", "data": {"step": "notify_customer", "token": 2}}
+{"id": 94, "ts": 1797631687.941739, "type": "submitted", "mission_id": "JOB-104", "worker_id": "claude_code-2", "data": {"family": "claude_code", "token": 2}}
+{"id": 95, "ts": 1797631687.942065, "type": "claimed", "mission_id": "m-d8da8f2d", "worker_id": "claude_code-2", "data": {"family": "claude_code", "token": 1}}
+{"id": 96, "ts": 1797631687.946553, "type": "step_done", "mission_id": "m-d8da8f2d", "worker_id": "claude_code-2", "data": {"step": "check_stock", "token": 1}}
+{"id": 97, "ts": 1797631687.951092, "type": "step_done", "mission_id": "m-d8da8f2d", "worker_id": "claude_code-2", "data": {"step": "void_invoice", "token": 1}}
+{"id": 98, "ts": 1797631687.9515398, "type": "fault_injected", "mission_id": "m-d8da8f2d", "worker_id": "claude_code-2", "data": {"family": "claude_code", "fault": "bad_output", "injected": true, "step": "reissue_invoice"}}
+{"id": 99, "ts": 1797631688.357616, "type": "step_done", "mission_id": "m-d8da8f2d", "worker_id": "claude_code-2", "data": {"step": "reissue_invoice", "token": 1}}
+{"id": 100, "ts": 1797631688.3580396, "type": "submitted", "mission_id": "m-d8da8f2d", "worker_id": "claude_code-2", "data": {"family": "claude_code", "token": 1}}
+{"id": 101, "ts": 1797631688.5568547, "type": "dispatcher_started", "mission_id": null, "worker_id": null, "data": {"adopted_workers": ["claude_code-1", "claude_code-2", "codex-2", "codex-3", "openai-1", "openai-2"], "pid": 1610}}
+{"id": 102, "ts": 1797631688.5576036, "type": "requeued", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"reason": "lease_expired", "token": 1}}
+{"id": 103, "ts": 1797631688.5587351, "type": "claimed", "mission_id": "JOB-101", "worker_id": "claude_code-2", "data": {"family": "claude_code", "token": 2}}
+{"id": 104, "ts": 1797631688.5623648, "type": "fence_revoked", "mission_id": "JOB-101", "worker_id": null, "data": {"registered": 2, "token": 1}}
+{"id": 105, "ts": 1797631688.5633287, "type": "requeued", "mission_id": "JOB-105", "worker_id": "codex-2", "data": {"reason": "lease_expired", "token": 1}}
+{"id": 106, "ts": 1797631688.5642238, "type": "step_skipped_checkpoint", "mission_id": "JOB-101", "worker_id": "claude_code-2", "data": {"step": "check_stock"}}
+{"id": 107, "ts": 1797631688.5670915, "type": "fence_revoked", "mission_id": "JOB-105", "worker_id": null, "data": {"registered": 2, "token": 1}}
+{"id": 108, "ts": 1797631688.5741265, "type": "verification_passed", "mission_id": "JOB-102", "worker_id": null, "data": {"attempt": 0, "evidence": {"amount": 185.4, "corrections": 0, "invoice": "INV-2008", "work_order": "WO-3009"}, "root_id": "JOB-102"}}
+{"id": 109, "ts": 1797631688.5742002, "type": "mission_done", "mission_id": "JOB-102", "worker_id": null, "data": {}}
+{"id": 110, "ts": 1797631688.574237, "type": "delivered", "mission_id": "JOB-102", "worker_id": null, "data": {"amount": 185.4, "corrections": 0, "invoice": "INV-2008", "work_order": "WO-3009"}}
+{"id": 111, "ts": 1797631688.5798523, "type": "verification_passed", "mission_id": "JOB-104", "worker_id": null, "data": {"attempt": 0, "evidence": {"amount": 91.6, "corrections": 0, "invoice": "INV-2010", "work_order": "WO-3010"}, "root_id": "JOB-104"}}
+{"id": 112, "ts": 1797631688.5798945, "type": "mission_done", "mission_id": "JOB-104", "worker_id": null, "data": {}}
+{"id": 113, "ts": 1797631688.5799165, "type": "delivered", "mission_id": "JOB-104", "worker_id": null, "data": {"amount": 91.6, "corrections": 0, "invoice": "INV-2010", "work_order": "WO-3010"}}
+{"id": 114, "ts": 1797631688.5855663, "type": "verification_failed", "mission_id": "m-d8da8f2d", "worker_id": null, "data": {"attempt": 1, "findings": ["invoice INV-2011 is 181.00, expected 96.00"], "root_id": "JOB-106"}}
+{"id": 115, "ts": 1797631688.5855997, "type": "mission_failed_verification", "mission_id": "m-d8da8f2d", "worker_id": null, "data": {}}
+{"id": 116, "ts": 1797631688.5856128, "type": "mission_correcting", "mission_id": "JOB-106", "worker_id": null, "data": {}}
+{"id": 117, "ts": 1797631688.5857236, "type": "enqueued", "mission_id": "m-f1300b33", "worker_id": null, "data": {"attempt": 2, "kind": "correct_invoice", "root_id": "JOB-106"}}
+{"id": 118, "ts": 1797631688.585737, "type": "correction_enqueued", "mission_id": "JOB-106", "worker_id": null, "data": {"attempt": 2, "excluded_families": ["claude_code", "openai"], "findings": ["invoice INV-2011 is 181.00, expected 96.00"]}}
+{"id": 119, "ts": 1797631688.586111, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-102 delivered: work order WO-3009, invoice INV-2008 for 185.40."}}
+{"id": 120, "ts": 1797631688.5865686, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-104 delivered: work order WO-3010, invoice INV-2010 for 91.60."}}
+{"id": 121, "ts": 1797631688.9691236, "type": "step_done", "mission_id": "JOB-101", "worker_id": "claude_code-2", "data": {"step": "open_work_order", "token": 2}}
+{"id": 122, "ts": 1797631689.340896, "type": "frozen_worker_killed", "mission_id": null, "worker_id": "codex-2", "data": {"family": "codex", "pid": 1593}}
+{"id": 123, "ts": 1797631689.3422046, "type": "worker_started", "mission_id": null, "worker_id": "codex-4", "data": {"family": "codex", "pid": 1611}}
+{"id": 124, "ts": 1797631689.3445055, "type": "worker_spawned", "mission_id": null, "worker_id": "codex-4", "data": {"family": "codex", "pid": 1611}}
+{"id": 125, "ts": 1797631689.3728445, "type": "step_done", "mission_id": "JOB-101", "worker_id": "claude_code-2", "data": {"step": "reserve_parts", "token": 2}}
+{"id": 126, "ts": 1797631689.4522512, "type": "worker_started", "mission_id": null, "worker_id": "codex-4", "data": {"family": "codex", "pid": 1611}}
+{"id": 127, "ts": 1797631689.4815311, "type": "claimed", "mission_id": "JOB-105", "worker_id": "codex-4", "data": {"family": "codex", "token": 2}}
+{"id": 128, "ts": 1797631689.4855075, "type": "step_skipped_checkpoint", "mission_id": "JOB-105", "worker_id": "codex-4", "data": {"step": "check_stock"}}
+{"id": 129, "ts": 1797631689.4859993, "type": "step_skipped_checkpoint", "mission_id": "JOB-105", "worker_id": "codex-4", "data": {"step": "open_work_order"}}
+{"id": 130, "ts": 1797631689.4861865, "type": "step_skipped_checkpoint", "mission_id": "JOB-105", "worker_id": "codex-4", "data": {"step": "reserve_parts"}}
+{"id": 131, "ts": 1797631689.7768726, "type": "step_done", "mission_id": "JOB-101", "worker_id": "claude_code-2", "data": {"step": "bill_customer", "token": 2}}
+{"id": 132, "ts": 1797631689.8904605, "type": "step_done", "mission_id": "JOB-105", "worker_id": "codex-4", "data": {"step": "bill_customer", "token": 2}}
+{"id": 133, "ts": 1797631690.1805522, "type": "step_done", "mission_id": "JOB-101", "worker_id": "claude_code-2", "data": {"step": "notify_customer", "token": 2}}
+{"id": 134, "ts": 1797631690.1808512, "type": "submitted", "mission_id": "JOB-101", "worker_id": "claude_code-2", "data": {"family": "claude_code", "token": 2}}
+{"id": 135, "ts": 1797631690.2947366, "type": "step_done", "mission_id": "JOB-105", "worker_id": "codex-4", "data": {"step": "notify_customer", "token": 2}}
+{"id": 136, "ts": 1797631690.2950885, "type": "submitted", "mission_id": "JOB-105", "worker_id": "codex-4", "data": {"family": "codex", "token": 2}}
+{"id": 137, "ts": 1797631690.2954028, "type": "claimed", "mission_id": "m-fbf3c44c", "worker_id": "codex-4", "data": {"family": "codex", "token": 1}}
+{"id": 138, "ts": 1797631690.3009996, "type": "step_done", "mission_id": "m-fbf3c44c", "worker_id": "codex-4", "data": {"step": "check_stock", "token": 1}}
+{"id": 139, "ts": 1797631690.304704, "type": "step_done", "mission_id": "m-fbf3c44c", "worker_id": "codex-4", "data": {"step": "void_invoice", "token": 1}}
+{"id": 140, "ts": 1797631690.3579657, "type": "verification_passed", "mission_id": "JOB-101", "worker_id": null, "data": {"attempt": 0, "evidence": {"amount": 131.9, "corrections": 0, "invoice": "INV-2012", "work_order": "WO-3012"}, "root_id": "JOB-101"}}
+{"id": 141, "ts": 1797631690.358028, "type": "mission_done", "mission_id": "JOB-101", "worker_id": null, "data": {}}
+{"id": 142, "ts": 1797631690.3580532, "type": "delivered", "mission_id": "JOB-101", "worker_id": null, "data": {"amount": 131.9, "corrections": 0, "invoice": "INV-2012", "work_order": "WO-3012"}}
+{"id": 143, "ts": 1797631690.3762572, "type": "verification_passed", "mission_id": "JOB-105", "worker_id": null, "data": {"attempt": 0, "evidence": {"amount": 235.9, "corrections": 0, "invoice": "INV-2013", "work_order": "WO-3008"}, "root_id": "JOB-105"}}
+{"id": 144, "ts": 1797631690.376314, "type": "mission_done", "mission_id": "JOB-105", "worker_id": null, "data": {}}
+{"id": 145, "ts": 1797631690.376333, "type": "delivered", "mission_id": "JOB-105", "worker_id": null, "data": {"amount": 235.9, "corrections": 0, "invoice": "INV-2013", "work_order": "WO-3008"}}
+{"id": 146, "ts": 1797631690.3769267, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-101 delivered: work order WO-3012, invoice INV-2012 for 131.90."}}
+{"id": 147, "ts": 1797631690.3772812, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-105 delivered: work order WO-3008, invoice INV-2013 for 235.90."}}
+{"id": 148, "ts": 1797631690.6858518, "type": "worker_woke", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"step": "open_work_order", "token": 1}}
+{"id": 149, "ts": 1797631690.7095795, "type": "step_done", "mission_id": "m-fbf3c44c", "worker_id": "codex-4", "data": {"step": "reissue_invoice", "token": 1}}
+{"id": 150, "ts": 1797631690.709927, "type": "submitted", "mission_id": "m-fbf3c44c", "worker_id": "codex-4", "data": {"family": "codex", "token": 1}}
+{"id": 151, "ts": 1797631690.7102866, "type": "claimed", "mission_id": "m-f1300b33", "worker_id": "codex-4", "data": {"family": "codex", "token": 1}}
+{"id": 152, "ts": 1797631690.717691, "type": "step_done", "mission_id": "m-f1300b33", "worker_id": "codex-4", "data": {"step": "check_stock", "token": 1}}
+{"id": 153, "ts": 1797631690.7227921, "type": "step_done", "mission_id": "m-f1300b33", "worker_id": "codex-4", "data": {"step": "void_invoice", "token": 1}}
+{"id": 154, "ts": 1797631690.7233858, "type": "fault_injected", "mission_id": "m-f1300b33", "worker_id": "codex-4", "data": {"family": "codex", "fault": "bad_output", "injected": true, "step": "reissue_invoice"}}
+{"id": 155, "ts": 1797631690.8889346, "type": "verification_passed", "mission_id": "m-fbf3c44c", "worker_id": null, "data": {"attempt": 1, "evidence": {"amount": 291.0, "corrections": 1, "invoice": "INV-2014", "work_order": "WO-3006"}, "root_id": "JOB-103"}}
+{"id": 156, "ts": 1797631690.88901, "type": "mission_done", "mission_id": "m-fbf3c44c", "worker_id": null, "data": {}}
+{"id": 157, "ts": 1797631690.8890245, "type": "mission_done", "mission_id": "JOB-103", "worker_id": null, "data": {}}
+{"id": 158, "ts": 1797631690.889052, "type": "delivered", "mission_id": "JOB-103", "worker_id": null, "data": {"amount": 291.0, "corrections": 1, "invoice": "INV-2014", "work_order": "WO-3006"}}
+{"id": 159, "ts": 1797631690.8894978, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-103 delivered: work order WO-3006, invoice INV-2014 for 291.00."}}
+{"id": 160, "ts": 1797631691.0901048, "type": "stale_write_rejected", "mission_id": "JOB-101", "worker_id": "claude_code-1", "data": {"detail": "stale fencing token 1 for JOB-101; current is 2", "step": "open_work_order", "token": 1}}
+{"id": 161, "ts": 1797631691.129269, "type": "step_done", "mission_id": "m-f1300b33", "worker_id": "codex-4", "data": {"step": "reissue_invoice", "token": 1}}
+{"id": 162, "ts": 1797631691.129721, "type": "submitted", "mission_id": "m-f1300b33", "worker_id": "codex-4", "data": {"family": "codex", "token": 1}}
+{"id": 163, "ts": 1797631691.1509056, "type": "verification_failed", "mission_id": "m-f1300b33", "worker_id": null, "data": {"attempt": 2, "findings": ["invoice INV-2015 is 181.00, expected 96.00"], "root_id": "JOB-106"}}
+{"id": 164, "ts": 1797631691.1509745, "type": "mission_failed_verification", "mission_id": "m-f1300b33", "worker_id": null, "data": {}}
+{"id": 165, "ts": 1797631691.1509893, "type": "mission_escalated", "mission_id": "JOB-106", "worker_id": null, "data": {"findings": ["invoice INV-2015 is 181.00, expected 96.00"]}}
+{"id": 166, "ts": 1797631691.1513598, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-106 needs a person: 2 correction rounds failed. Open findings: invoice INV-2015 is 181.00, expected 96.00. Evidence: {\"work_orders\": [{\"id\": \"WO-3007\", \"description\": \"Gasket kit for boiler 2\", \"status\": \"scheduled\", \"scheduled_for\": \"2026-12-23\", \"assigned_to\": \"Team Green\", \"root_id\": \"JOB-106\"}], \"reservations\": [{\"id\": 5, \"root_id\": \"JOB-106\", \"item_id\": \"SKU-1006\", \"location\": \"Warehouse A\", \"qty\": 10}], \"invoices\": [{\"id\": \"INV-2009\", \"customer\": \"Customer Two\", \"amount\": 181.0, \"due_date\": \"2026-12-23\", \"status\": \"void\", \"lines\": \"[{\\\"description\\\": \\\"10 x SKU-1006\\\", \\\"amount\\\": 11.0}, {\\\"description\\\": \\\"Labour 1.0 h (+1 h)\\\", \\\"amount\\\": 170.0}]\", \"root_id\": \"JOB-106\"}, {\"id\": \"INV-2011\", \"customer\": \"Customer Two\", \"amount\": 181.0, \"due_date\": \"2026-12-23\", \"status\": \"void\", \"lines\": \"[{\\\"description\\\": \\\"10 x SKU-1006\\\", \\\"amount\\\": 11.0}, {\\\"description\\\": \\\"Labour 1.0 h (+1 h)\\\", \\\"amount\\\": 170.0}]\", \"root_id\": \"JOB-106\"}, {\"id\": \"INV-2015\", \"customer\": \"Customer Two\", \"amount\": 181.0, \"due_date\": \"2026-12-23\", \"status\": \"open\", \"lines\": \"[{\\\"description\\\": \\\"10 x SKU-1006\\\", \\\"amount\\\": 11.0}, {\\\"description\\\": \\\"Labour 1.0 h (+1 h)\\\", \\\"amount\\\": 170.0}]\", \"root_id\": \"JOB-106\"}], \"notifications\": [{\"id\": 3, \"root_id\": \"JOB-106\", \"customer\": \"Customer Two\", \"message\": \"Your visit \\\"Gasket kit for boiler 2\\\" is booked for 2026-12-23 with Team Green.\"}]}"}}
+{"id": 167, "ts": 1797631692.6873324, "type": "cooldown_over", "mission_id": null, "worker_id": "openai-1", "data": {}}
+{"id": 168, "ts": 1797631695.4163182, "type": "stalled_worker_killed", "mission_id": null, "worker_id": "codex-3", "data": {"family": "codex", "heartbeat_age": 0.4, "pid": 1608, "stalled_for": 8.1}}
+{"id": 169, "ts": 1797631695.416763, "type": "requeued", "mission_id": "JOB-107", "worker_id": "codex-3", "data": {"reason": "stalled_worker_killed"}}
+{"id": 170, "ts": 1797631695.4181843, "type": "worker_started", "mission_id": null, "worker_id": "codex-5", "data": {"family": "codex", "pid": 1613}}
+{"id": 171, "ts": 1797631695.419159, "type": "worker_spawned", "mission_id": null, "worker_id": "codex-5", "data": {"family": "codex", "pid": 1613}}
+{"id": 172, "ts": 1797631695.4943895, "type": "claimed", "mission_id": "JOB-107", "worker_id": "openai-1", "data": {"family": "openai", "token": 2}}
+{"id": 173, "ts": 1797631695.4997213, "type": "step_skipped_checkpoint", "mission_id": "JOB-107", "worker_id": "openai-1", "data": {"step": "check_stock"}}
+{"id": 174, "ts": 1797631695.5001032, "type": "step_skipped_checkpoint", "mission_id": "JOB-107", "worker_id": "openai-1", "data": {"step": "open_work_order"}}
+{"id": 175, "ts": 1797631695.544012, "type": "worker_started", "mission_id": null, "worker_id": "codex-5", "data": {"family": "codex", "pid": 1613}}
+{"id": 176, "ts": 1797631695.9067254, "type": "step_done", "mission_id": "JOB-107", "worker_id": "openai-1", "data": {"step": "reserve_parts", "token": 2}}
+{"id": 177, "ts": 1797631696.3114977, "type": "step_done", "mission_id": "JOB-107", "worker_id": "openai-1", "data": {"step": "bill_customer", "token": 2}}
+{"id": 178, "ts": 1797631696.715896, "type": "step_done", "mission_id": "JOB-107", "worker_id": "openai-1", "data": {"step": "notify_customer", "token": 2}}
+{"id": 179, "ts": 1797631696.7162936, "type": "submitted", "mission_id": "JOB-107", "worker_id": "openai-1", "data": {"family": "openai", "token": 2}}
+{"id": 180, "ts": 1797631696.9335518, "type": "verification_passed", "mission_id": "JOB-107", "worker_id": null, "data": {"attempt": 0, "evidence": {"amount": 135.0, "corrections": 0, "invoice": "INV-2016", "work_order": "WO-3011"}, "root_id": "JOB-107"}}
+{"id": 181, "ts": 1797631696.9336264, "type": "mission_done", "mission_id": "JOB-107", "worker_id": null, "data": {}}
+{"id": 182, "ts": 1797631696.9336812, "type": "delivered", "mission_id": "JOB-107", "worker_id": null, "data": {"amount": 135.0, "corrections": 0, "invoice": "INV-2016", "work_order": "WO-3011"}}
+{"id": 183, "ts": 1797631696.9342446, "type": "slack_dry_run", "mission_id": null, "worker_id": null, "data": {"text": "Job JOB-107 delivered: work order WO-3011, invoice INV-2016 for 135.00."}}

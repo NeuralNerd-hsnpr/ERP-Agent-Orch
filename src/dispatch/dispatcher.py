@@ -37,6 +37,7 @@ from pathlib import Path
 
 from src.config import CONFIG, ROOT
 from src.dispatch.erp_client import ErpClient
+from src.dispatch.notify import flush
 from src.dispatch.store import Store
 from src.dispatch.verifier import verify
 
@@ -166,6 +167,7 @@ class Dispatcher:
     def tick(self) -> None:
         self.supervise()
         self.verify_submitted()
+        flush(self.store)
 
     def run(self, seconds: float | None = None) -> None:
         self.start()

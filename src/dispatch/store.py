@@ -42,6 +42,8 @@ CREATE TABLE IF NOT EXISTS missions (
     lease_expires      REAL,
     exclude_families   TEXT NOT NULL DEFAULT '[]',
     produced_by_family TEXT,
+    failures           INTEGER NOT NULL DEFAULT 0,  -- deliveries that ended in a crash, expiry or agent error
+    claim_request      TEXT,                        -- id the worker sent with its claim, for safe retries
     created_at         REAL NOT NULL,
     updated_at         REAL NOT NULL
 );
@@ -83,6 +85,17 @@ CREATE TABLE IF NOT EXISTS deliveries (
     delivered_at REAL NOT NULL
 );
 
+-- Messages for Slack. Written in the same transaction as the state change
+-- they announce, sent afterwards with retries: a crash cannot lose one.
+CREATE TABLE IF NOT EXISTS outbox (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    text            TEXT NOT NULL,
+    created_at      REAL NOT NULL,
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at REAL NOT NULL DEFAULT 0,
+    sent_at         REAL
+);
+
 CREATE TABLE IF NOT EXISTS events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     ts         REAL NOT NULL,
@@ -116,19 +129,37 @@ class Store:
         columns = {r["name"] for r in self.con.execute("PRAGMA table_info(workers)")}
         if "last_progress" not in columns:  # database created before the progress watchdog
             self.con.execute("ALTER TABLE workers ADD COLUMN last_progress REAL")
+        columns = {r["name"] for r in self.con.execute("PRAGMA table_info(missions)")}
+        if "failures" not in columns:  # database created before bounded redelivery
+            self.con.execute("ALTER TABLE missions ADD COLUMN failures INTEGER NOT NULL DEFAULT 0")
+        if "claim_request" not in columns:
+            self.con.execute("ALTER TABLE missions ADD COLUMN claim_request TEXT")
+        self._tx_depth = 0
 
     def close(self) -> None:
         self.con.close()
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
+        """One IMMEDIATE transaction. Nested calls join the outer one, so several
+        store methods can be made atomic together: all commit or none do."""
+        if self._tx_depth:
+            self._tx_depth += 1
+            try:
+                yield self.con
+            finally:
+                self._tx_depth -= 1
+            return
         self.con.execute("BEGIN IMMEDIATE")
+        self._tx_depth = 1
         try:
             yield self.con
             self.con.execute("COMMIT")
         except BaseException:
             self.con.execute("ROLLBACK")
             raise
+        finally:
+            self._tx_depth = 0
 
     def _event(self, type_: str, mission_id: str | None = None, worker_id: str | None = None, **data) -> None:
         self.con.execute(
@@ -181,7 +212,7 @@ class Store:
             )
             self._event(f"mission_{status}", mission_id, **data)
 
-    def claim(self, worker_id: str, family: str, lease_seconds: float) -> Claim | None:
+    def claim(self, worker_id: str, family: str, lease_seconds: float, request_id: str | None = None) -> Claim | None:
         """Take the oldest queued mission this family may work on, or None.
 
         Selecting and updating inside one IMMEDIATE transaction is what makes
@@ -189,6 +220,19 @@ class Store:
         """
         now = time.time()
         with self.tx():
+            # The claim may have committed while its answer never reached the worker
+            # (timeout, dropped connection). Retrying with the same request_id
+            # returns that mission, instead of leasing a second one and stranding
+            # the first until its lease runs out.
+            held = None if request_id is None else self.con.execute(
+                "SELECT * FROM missions WHERE status = 'leased' AND lease_worker = ? AND claim_request = ?"
+                " AND lease_expires > ?",
+                (worker_id, request_id, now),
+            ).fetchone()
+            if held is not None:
+                self._event("claim_redelivered", held["id"], worker_id, token=held["fence"])
+                return Claim(held["id"], held["kind"], held["root_id"], held["fence"], json.loads(held["payload"]),
+                             json.loads(held["findings"] or "[]"), held["attempt"])
             # Checked inside the same transaction as the claim: a family put on
             # cooldown a moment ago cannot slip one more claim in.
             paused = self.con.execute(
@@ -205,9 +249,9 @@ class Store:
                 return None
             token = row["fence"] + 1
             self.con.execute(
-                "UPDATE missions SET status = 'leased', fence = ?, lease_worker = ?, lease_expires = ?, updated_at = ?"
-                " WHERE id = ? AND status = 'queued'",
-                (token, worker_id, now + lease_seconds, now, row["id"]),
+                "UPDATE missions SET status = 'leased', fence = ?, lease_worker = ?, lease_expires = ?, updated_at = ?,"
+                " claim_request = ? WHERE id = ? AND status = 'queued'",
+                (token, worker_id, now + lease_seconds, now, request_id, row["id"]),
             )
             self.con.execute("UPDATE workers SET status = 'busy', last_progress = ? WHERE id = ?", (now, worker_id))
             self._event("claimed", row["id"], worker_id, family=family, token=token)
@@ -238,7 +282,8 @@ class Store:
         return row is not None
 
     def release(self, mission_id: str, worker_id: str, token: int, reason: str) -> bool:
-        """Give a mission back to the queue voluntarily (usage limit, shutdown)."""
+        """Give a mission back to the queue voluntarily. A usage limit is not the
+        mission's fault; any other reason (agent error) counts as a failed delivery."""
         with self.tx():
             cur = self.con.execute(
                 "UPDATE missions SET status = 'queued', lease_worker = NULL, lease_expires = NULL, updated_at = ?"
@@ -247,7 +292,26 @@ class Store:
             )
             if cur.rowcount == 1:
                 self._event("released", mission_id, worker_id, reason=reason)
+                if reason != "usage_limit":
+                    self._count_failure(mission_id, reason)
             return cur.rowcount == 1
+
+    def _count_failure(self, mission_id: str, reason: str) -> None:
+        """Inside a transaction: one more failed delivery; at the limit, stop retrying."""
+        from src.config import CONFIG
+        self.con.execute("UPDATE missions SET failures = failures + 1 WHERE id = ?", (mission_id,))
+        row = self.con.execute("SELECT failures, root_id FROM missions WHERE id = ?", (mission_id,)).fetchone()
+        if row["failures"] < CONFIG.max_failed_deliveries:
+            return
+        now = time.time()
+        for target in {mission_id, row["root_id"]}:
+            self.con.execute(
+                "UPDATE missions SET status = 'escalated', lease_worker = NULL, lease_expires = NULL, updated_at = ?"
+                " WHERE id = ?", (now, target),
+            )
+        self._event("dead_lettered", mission_id, root_id=row["root_id"], failures=row["failures"], last_reason=reason)
+        self.outbox_add(f"Job {row['root_id']} needs a person: mission {mission_id} failed "
+                        f"{row['failures']} times (last: {reason}). It will not be retried automatically.")
 
     def requeue(self, mission_id: str, reason: str, **data) -> bool:
         """Supervisor takes a mission back from a worker it no longer trusts."""
@@ -259,6 +323,7 @@ class Store:
             )
             if cur.rowcount == 1:
                 self._event("requeued", mission_id, reason=reason, **data)
+                self._count_failure(mission_id, reason)
             return cur.rowcount == 1
 
     def expired_leases(self) -> list[sqlite3.Row]:
@@ -391,6 +456,35 @@ class Store:
                 "INSERT OR REPLACE INTO deliveries VALUES (?, ?, ?)", (root_id, json.dumps(summary), time.time())
             )
             self._event("delivered", root_id, **summary)
+
+    # ---- outbox ------------------------------------------------------------
+
+    def outbox_add(self, text: str) -> None:
+        with self.tx():
+            self.con.execute("INSERT INTO outbox (text, created_at) VALUES (?, ?)", (text, time.time()))
+
+    def outbox_pending(self) -> list[dict]:
+        rows = self.con.execute("SELECT * FROM outbox WHERE sent_at IS NULL ORDER BY id").fetchall()
+        return [dict(r) for r in rows]
+
+    def outbox_due(self, now: float) -> list[dict]:
+        rows = self.con.execute(
+            "SELECT * FROM outbox WHERE sent_at IS NULL AND next_attempt_at <= ? ORDER BY id", (now,)
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def outbox_sent(self, message_id: int, now: float) -> None:
+        with self.tx():
+            self.con.execute("UPDATE outbox SET sent_at = ?, attempts = attempts + 1 WHERE id = ?", (now, message_id))
+
+    def outbox_retry_later(self, message_id: int, now: float) -> None:
+        """Back off 2, 4, 8 ... seconds, at most 5 minutes between tries."""
+        with self.tx():
+            row = self.con.execute("SELECT attempts FROM outbox WHERE id = ?", (message_id,)).fetchone()
+            wait = min(2 ** (row["attempts"] + 1), 300)
+            self.con.execute(
+                "UPDATE outbox SET attempts = attempts + 1, next_attempt_at = ? WHERE id = ?", (now + wait, message_id)
+            )
 
     def events(self) -> list[dict]:
         rows = self.con.execute("SELECT * FROM events ORDER BY id").fetchall()

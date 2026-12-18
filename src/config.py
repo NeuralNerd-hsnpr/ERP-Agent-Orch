@@ -26,6 +26,7 @@ class Config:
     live_stalled_after_seconds: float = 60.0  # same, with real CLIs: a model step can be quiet for a while
     usage_cooldown_seconds: float = 8.0 # pause for a worker that hit a usage limit
     max_corrections: int = 2            # correction rounds before escalating to a person
+    max_failed_deliveries: int = 3      # crashes, expiries or agent errors before a mission goes to a person
     labour_rate: float = 85.0           # per hour, used to price service requests
 
     @property

@@ -28,8 +28,10 @@ where they are registered:
 
 import argparse
 import os
+import sqlite3
 import threading
 import time
+import uuid
 from pathlib import Path
 
 from src.config import CONFIG
@@ -180,7 +182,17 @@ def main() -> None:
                 continue
             store.set_worker(args.id, "idle")
             store.event("cooldown_over", worker_id=args.id)
-        claim = store.claim(args.id, args.family, CONFIG.lease_seconds)
+        # One request id per claim attempt: if the answer is lost (e.g. the
+        # database is briefly locked after the commit), the retry gets the same mission.
+        request_id = uuid.uuid4().hex
+        claim = None
+        for _ in range(3):
+            try:
+                claim = store.claim(args.id, args.family, CONFIG.lease_seconds, request_id=request_id)
+                break
+            except sqlite3.OperationalError as exc:
+                store.event("claim_retry", worker_id=args.id, error=str(exc))
+                time.sleep(0.2)
         if claim is None:
             time.sleep(0.2)
             continue

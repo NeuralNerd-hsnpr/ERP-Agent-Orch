@@ -70,40 +70,53 @@ def verify(store: Store, erp: ErpClient, mission_id: str) -> str:
     found = evidence(erp, root_id)
     problems = findings_for(request, found, prices, CONFIG.labour_rate)
 
+    # Each verdict is recorded in one transaction: the status changes, the
+    # delivery or correction, and the Slack message commit together or not at
+    # all. A crash midway leaves the mission awaiting verification, and the
+    # next pass verifies it again from the ERP's records.
     if not problems:
-        store.event("verification_passed", mission_id, root_id=root_id, attempt=mission["attempt"])
-        store.set_status(mission_id, "done")
-        if mission_id != root_id:
-            store.set_status(root_id, "done")
         active = [i for i in found["invoices"] if i["status"] != "void"][0]
         summary = {"work_order": found["work_orders"][0]["id"], "invoice": active["id"],
                    "amount": active["amount"], "corrections": mission["attempt"]}
-        store.deliver(root_id, summary)
-        notify(store, f"Job {root_id} delivered: work order {summary['work_order']}, "
-                      f"invoice {summary['invoice']} for {summary['amount']:.2f}.")
+        with store.tx():
+            store.event("verification_passed", mission_id, root_id=root_id, attempt=mission["attempt"],
+                        evidence=summary)
+            store.set_status(mission_id, "done")
+            if mission_id != root_id:
+                store.set_status(root_id, "done")
+            store.deliver(root_id, summary)
+            notify(store, f"Job {root_id} delivered: work order {summary['work_order']}, "
+                          f"invoice {summary['invoice']} for {summary['amount']:.2f}.")
         return "done"
 
-    store.event("verification_failed", mission_id, root_id=root_id, attempt=mission["attempt"], findings=problems)
-    if mission_id != root_id:
-        store.set_status(mission_id, "failed_verification")
-
     if mission["attempt"] >= CONFIG.max_corrections:
-        store.set_status(root_id, "escalated", findings=problems)
-        notify(store, f"Job {root_id} needs a person: {CONFIG.max_corrections} correction rounds failed. "
-                      f"Open findings: {'; '.join(problems)}. Evidence: {json.dumps(found)}")
+        with store.tx():
+            store.event("verification_failed", mission_id, root_id=root_id, attempt=mission["attempt"],
+                        findings=problems)
+            if mission_id != root_id:
+                store.set_status(mission_id, "failed_verification")
+            store.set_status(root_id, "escalated", findings=problems)
+            notify(store, f"Job {root_id} needs a person: {CONFIG.max_corrections} correction rounds failed. "
+                          f"Open findings: {'; '.join(problems)}. Evidence: {json.dumps(found)}")
         return "escalated"
 
-    store.set_status(root_id, "correcting")
     excluded = sorted(({mission["produced_by_family"]} | set(json.loads(mission["exclude_families"]))) - {None})
     in_pool = {w["family"] for w in store.workers()}
-    if in_pool and in_pool <= set(excluded):
-        # Only excluded families are running (e.g. a Claude-only pool). Rather than leave the
-        # correction with no one to take it, let the same family retry: each step is a fresh
-        # model session that gets the verifier's findings, and the verifier checks it again.
-        store.event("same_family_correction", root_id, would_exclude=excluded, pool=sorted(in_pool))
-        excluded = []
-    store.enqueue("correct_invoice", request, root_id=root_id, attempt=mission["attempt"] + 1,
-                  findings=problems, exclude_families=excluded)
-    store.event("correction_enqueued", root_id, attempt=mission["attempt"] + 1,
-                excluded_families=excluded, findings=problems)
+    same_family = bool(in_pool) and in_pool <= set(excluded)
+    with store.tx():
+        store.event("verification_failed", mission_id, root_id=root_id, attempt=mission["attempt"],
+                    findings=problems)
+        if mission_id != root_id:
+            store.set_status(mission_id, "failed_verification")
+        store.set_status(root_id, "correcting")
+        if same_family:
+            # Only excluded families are running (e.g. a Claude-only pool). Rather than leave the
+            # correction with no one to take it, let the same family retry: each step is a fresh
+            # model session that gets the verifier's findings, and the verifier checks it again.
+            store.event("same_family_correction", root_id, would_exclude=excluded, pool=sorted(in_pool))
+            excluded = []
+        store.enqueue("correct_invoice", request, root_id=root_id, attempt=mission["attempt"] + 1,
+                      findings=problems, exclude_families=excluded)
+        store.event("correction_enqueued", root_id, attempt=mission["attempt"] + 1,
+                    excluded_families=excluded, findings=problems)
     return "correcting"

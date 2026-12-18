@@ -37,6 +37,22 @@ def require(condition: bool, message: str) -> None:
         raise AgentError(f"agent output rejected: {message}")
 
 
+def add_labour_hour(plan: dict, rate: float) -> dict:
+    """Injected bad_output: bill one labour hour too many, whatever the model returned.
+
+    Applied after the model answers, so the same fault works with scripted and
+    real workers. The verifier has to catch it from the ERP's records.
+    """
+    lines = [dict(line) for line in plan.get("lines") or []]
+    labour = next((line for line in lines if str(line.get("description", "")).lower().startswith("labour")), None)
+    if labour is None:
+        labour = {"description": "Labour", "amount": 0.0}
+        lines.append(labour)
+    labour["amount"] = round(float(labour.get("amount", 0)) + rate, 2)
+    labour["description"] = f'{labour["description"]} (+1 h)'
+    return {**plan, "lines": lines, "amount": round(sum(float(line.get("amount", 0)) for line in lines), 2)}
+
+
 def run_step(step: str, claim: Claim, context: dict, agent: Agent, erp: ErpClient, broken: bool = False) -> dict:
     """Run one step and return what to checkpoint. 'replayed' records a duplicate the ERP absorbed."""
     mission, mid, token, root = claim.payload, claim.mission_id, claim.token, claim.root_id
@@ -70,6 +86,8 @@ def run_step(step: str, claim: Claim, context: dict, agent: Agent, erp: ErpClien
 
     if step in ("bill_customer", "reissue_invoice"):
         plan = agent.plan(step, mission, context, claim.findings, broken)
+        if broken:
+            plan = add_labour_hour(plan, context.get("check_stock", {}).get("labour_rate", CONFIG.labour_rate))
         require(isinstance(plan.get("amount"), (int, float)) and plan.get("lines"), "invoice needs lines and amount")
         result = erp.write("/invoices", mid, token, key, {
             "root_id": root, "customer": mission["customer"], "due_date": mission["scheduled_for"],

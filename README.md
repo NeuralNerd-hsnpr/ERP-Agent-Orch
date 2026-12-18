@@ -13,9 +13,9 @@ rule from any real system is modelled.
 The second half of the repo, `src/dispatch`, runs the same domain as long-lived
 work instead of chat: a pool of model workers (Claude Code, Codex, OpenAI)
 takes service-request missions from a durable queue and carries them out
-against the ERP, and the system survives workers that hang, crash, freeze or
-hit usage limits, a dispatcher that is killed mid-run, and models that get the
-answer wrong. See [Durable dispatch](#durable-dispatch).
+against the ERP, and the system survives workers that hang, crash, freeze,
+get stuck while still heartbeating or hit usage limits, a dispatcher that is
+killed mid-run, and models that get the answer wrong. See [Durable dispatch](#durable-dispatch).
 
 ## Running it
 
@@ -162,6 +162,9 @@ src/dispatch/       durable dispatch layer (see below)
 fault_demo.py       runs the dispatch layer through every failure it handles
 tests/test_smoke.py smoke tests
 tests/test_dispatch.py  one test per dispatch guarantee, plus the full fault demo
+tests/support/claude    stand-in claude CLI used to test the live path without a login
+docs/sample-run/    a committed fault-demo run: report and full event log
+docs/DEMO.md        step-by-step script for a live session with real Claude Code workers
 ```
 
 ## Durable dispatch
@@ -210,11 +213,13 @@ enqueue ──► queued ──claim (atomic, token+1)──► leased ──ste
 | Work redone after reassignment | Step checkpoints, accepted only from the current token holder; resumed missions skip finished steps | `store.save_checkpoint`, `worker.run_mission` | same test |
 | Worker process exits silently | Dispatcher sees the process end and requeues at once, without waiting for the lease | `dispatcher.supervise` | fault demo |
 | Worker frozen (no heartbeat at all) | Killed with SIGKILL and replaced; its mission requeued | `dispatcher.supervise` | fault demo |
+| Worker stuck while its heartbeat stays healthy | Progress watchdog: the worker reports when its mission last moved (a step finished, a line of CLI output). Heartbeat fine but no progress past `stalled_after_seconds`: killed, replaced, mission requeued | `worker.Heartbeat.mark`, `dispatcher.supervise` | `test_heartbeating_worker_whose_mission_does_not_move_is_killed_and_the_job_requeued`, fault demo |
 | Usage limit | The whole family cools down (limits belong to the account) and the mission goes to another family | `worker.hit_usage_limit`, `store.limit_family`, `store.claim` | `test_a_family_on_cooldown_cannot_claim`, `test_claude_code_adapter_turns_a_limit_message_into_a_cooldown` |
 | CLI hangs without output | Each CLI runs in its own workspace; every output line counts as liveness; silence past `stall_seconds` kills it | `agents.run_cli` | `test_claude_code_adapter_kills_a_silent_cli` |
 | Dispatcher killed | All state is in the store; a new dispatcher adopts the running workers by pid and continues | `dispatcher.start` | fault demo |
 | Model gets the result wrong | Verifier reads the ERP (work orders, reservations, invoices, notifications, prices) and never the worker's report | `verifier.findings_for` | `test_wrong_invoice_is_corrected_by_another_family_and_then_delivered` |
 | Correction also wrong | Correction goes to a different family each round; after `max_corrections` the job is escalated with its evidence | `verifier.verify` | `test_job_is_escalated_after_the_last_correction_round_fails` |
+| Only one family running | The correction stays in that family rather than waiting forever; each step is a fresh model session with the findings, and it is verified again | `verifier.verify` | `test_correction_stays_in_the_family_when_no_other_family_is_running` |
 
 The protection is layered on purpose. The claim transaction stops two workers
 claiming at once, but it cannot stop a worker that already holds a lease from
@@ -230,8 +235,8 @@ pip install -r requirements.txt
 python fault_demo.py
 ```
 
-About 15 seconds, no keys. It starts the ERP, queues six jobs with a failure
-planted in five of them, kills the dispatcher with SIGKILL three seconds in and
+About 15 seconds, no keys. It starts the ERP, queues seven jobs with a failure
+planted in six of them, kills the dispatcher with SIGKILL three seconds in and
 starts a new one, then re-reads the ERP and prints a pass/fail table. The full
 event log and a report go to `data/runs/<timestamp>/`. A committed example is
 in [`docs/sample-run/`](docs/sample-run/report.md).
@@ -244,26 +249,52 @@ in [`docs/sample-run/`](docs/sample-run/report.md).
 | JOB-104 | usage limit before starting | family cools down; another family finishes it |
 | JOB-105 | worker freezes completely while billing | killed and replaced; resumed from its checkpoints |
 | JOB-106 | model keeps getting the invoice wrong | two corrections fail; escalated to a person |
+| JOB-107 | task hangs while heartbeats and lease renewals carry on | progress watchdog kills it; resumed from its checkpoints |
+
+Failures are injected so they happen on cue rather than by chance. Every one
+is logged as a `fault_injected` event with `injected: true`; the detection and
+recovery that follow are the normal code paths. `--jobs JOB-102,JOB-107` runs
+a subset.
 
 ```
 pytest tests/test_dispatch.py
 ```
 
-runs one test per guarantee and then the whole fault demo (about 15 seconds).
+runs one test per guarantee, then the whole fault demo twice: scripted, and through the live path with a stand-in `claude` CLI (`tests/support/claude`). About a minute.
 
 ### Running real workers
 
 ```
-python fault_demo.py --live --pool claude_code:2          # needs the claude CLI, logged in
-python fault_demo.py --live --pool claude_code:1,codex:1,openai:1
+python fault_demo.py --live --pool claude_code:2
+python fault_demo.py --live --pool claude_code:2 --jobs JOB-102,JOB-103,JOB-107   # shorter
 ```
 
-`--live` swaps the scripted agents for `ClaudeCodeAgent` (`claude -p ...
---output-format stream-json --verbose`), `CodexAgent` (`codex exec ...`) and
-`OpenAIAgent` (chat completions, needs `OPENAI_API_KEY` and `OPENAI_MODEL`).
-No faults are injected in live mode; the run shows real models doing the jobs
-and the verifier checking them. Set `SLACK_WEBHOOK_URL` to send delivery and
-escalation messages to Slack; without it they are logged as dry runs.
+`--live` swaps the scripted stand-ins for real model CLIs. Each worker runs
+`claude -p ... --output-format stream-json --verbose` in its own workspace
+under `workspaces/<worker>/` next to the run's store, and every line the CLI streams counts as
+progress for the watchdog. The same failures are injected as in the scripted
+run; the work orders, reservations, invoices and customer messages are
+planned by the real model, and the verifier checks them against the ERP.
+
+Requirements: the `claude` CLI installed and logged in (a Claude subscription
+is enough; make sure `ANTHROPIC_API_KEY` is unset if you want the
+subscription used), Python 3.11, and Linux or macOS (on Windows, use WSL). No
+GPU. Optional settings:
+
+| Variable / flag | Effect |
+|---|---|
+| `CLAUDE_MODEL` | model for the workers, e.g. `sonnet`, without changing your own default |
+| `--stall-after` | seconds without progress before a heartbeating worker is killed (default 60 live, 8 scripted) |
+| `SLACK_WEBHOOK_URL` | send delivery and escalation messages to Slack; without it they are logged as `slack_dry_run` |
+
+With one family in the pool, usage-limit recovery means the family pauses and
+resumes after the cooldown, and corrections stay in the family (logged as
+`same_family_correction`). With several families, the work moves to another
+family instead. `CodexAgent` (`codex exec`) and `OpenAIAgent` (chat
+completions, `OPENAI_API_KEY` and `OPENAI_MODEL`) implement the same interface.
+
+A walkthrough of a live session, step by step, is in
+[`docs/DEMO.md`](docs/DEMO.md).
 
 The dispatcher and workers can also run on their own:
 
@@ -277,14 +308,17 @@ python -m src.dispatch.dispatcher --pool codex:2,openai:2   # spawns and supervi
 - SQLite and one host. The store's methods map directly onto PostgreSQL
   (`SELECT ... FOR UPDATE SKIP LOCKED` for the claim), which a multi-host pool
   would need. Nothing here has run at more than a handful of workers.
-- The live adapters are tested against a fake `claude` executable that
-  emits the same stream format, not in CI against the real CLIs, which need
-  logins. Codex and OpenAI adapters have no automated test.
+- The Claude Code adapter is tested in CI against a fake `claude` executable
+  that emits the same stream format; real runs need a logged-in CLI, so they
+  are run by hand (`--live`). The Codex and OpenAI adapters follow the same
+  interface but have not been run against the real tools.
 - Timings are shortened so the demo runs in seconds (3 s leases, 0.5 s
-  heartbeats). Real values belong in the tens of seconds and depend on how
+  heartbeats, 8 s stall threshold). Real values belong in the tens of seconds and depend on how
   long a step can legitimately take.
 - The verifier checks the business rules of this mock (counts, quantities,
   invoice arithmetic). A real one is only as good as the checks written for
   that business, and checks like these cannot tell whether a message to a
   customer was well worded.
 - A job escalated to a person stays escalated; there is no UI to resolve it.
+- The progress watchdog cannot tell a stuck step from a legitimately slow one
+  that prints nothing; the threshold has to sit above the slowest silent step.

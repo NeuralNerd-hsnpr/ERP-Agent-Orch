@@ -8,6 +8,10 @@ already be dead. Its job is everything around that:
 
 - Silent exit: a worker process that ended while holding a mission. Its
   mission is requeued at once, without waiting for the lease to run out.
+- Stalled worker: heartbeat healthy, lease renewed, but the mission in hand has
+  not moved (no step finished, no CLI output) for stalled_after_seconds. The
+  heartbeat alone would call this worker healthy; it is killed and replaced and
+  the mission requeued.
 - Frozen worker: process alive, no heartbeat for frozen_after_seconds. It is
   killed, and its mission requeued.
 - Expired lease: a worker that is alive and reporting in, but stopped renewing
@@ -38,16 +42,23 @@ from src.dispatch.verifier import verify
 
 
 def pid_alive(pid: int) -> bool:
-    """True if the process exists and is not a zombie."""
+    """True if the process exists and is not a zombie. Works on Linux and macOS."""
     try:
-        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-        return state not in ("Z", "X")
-    except (FileNotFoundError, IndexError):
-        try:
-            os.kill(pid, 0)
-            return True
-        except OSError:
-            return False
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    stat = Path(f"/proc/{pid}/stat")
+    try:
+        if stat.exists():  # Linux
+            state = stat.read_text().rsplit(")", 1)[1].split()[0]
+        else:  # macOS and other BSDs have no /proc
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
+                                   capture_output=True, text=True, check=False).stdout.strip()
+    except (OSError, IndexError):
+        return True
+    return bool(state) and state[0] not in ("Z", "X")
 
 
 def parse_pool(spec: str) -> dict[str, int]:
@@ -59,8 +70,11 @@ def parse_pool(spec: str) -> dict[str, int]:
 
 
 class Dispatcher:
-    def __init__(self, db: str, erp_url: str, pool: dict[str, int], live: bool = False) -> None:
+    def __init__(self, db: str, erp_url: str, pool: dict[str, int], live: bool = False,
+                 stalled_after: float | None = None) -> None:
         self.db = db
+        self.stalled_after = stalled_after or (
+            CONFIG.live_stalled_after_seconds if live else CONFIG.stalled_after_seconds)
         self.erp_url = erp_url
         self.pool = pool
         self.live = live
@@ -94,9 +108,9 @@ class Dispatcher:
             return child.poll() is None
         return pid_alive(worker["pid"])
 
-    def retire(self, worker, reason: str) -> None:
+    def retire(self, worker, reason: str, **data) -> None:
         self.store.set_worker(worker["id"], "dead")
-        self.store.event(reason, worker_id=worker["id"], family=worker["family"], pid=worker["pid"])
+        self.store.event(reason, worker_id=worker["id"], family=worker["family"], pid=worker["pid"], **data)
         for mission in self.store.leased_by(worker["id"]):
             self.store.requeue(mission["id"], reason=reason, worker_id=worker["id"])
 
@@ -111,6 +125,14 @@ class Dispatcher:
                 except ProcessLookupError:
                     pass
                 self.retire(worker, "frozen_worker_killed")
+            elif (worker["status"] == "busy" and worker["last_progress"]
+                  and now - worker["last_progress"] > self.stalled_after):
+                try:
+                    os.kill(worker["pid"], signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                self.retire(worker, "stalled_worker_killed", heartbeat_age=round(now - worker["last_heartbeat"], 1),
+                            stalled_for=round(now - worker["last_progress"], 1))
 
         for mission in self.store.expired_leases():
             self.store.requeue(mission["id"], reason="lease_expired", worker_id=mission["lease_worker"],
@@ -150,8 +172,10 @@ def main() -> None:
     parser.add_argument("--pool", default="claude_code:2,codex:2,openai:2")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--seconds", type=float, default=None)
+    parser.add_argument("--stall-after", type=float, default=None,
+                        help="kill a heartbeating worker whose mission has not moved for this many seconds")
     args = parser.parse_args()
-    Dispatcher(args.db, args.erp_url, parse_pool(args.pool), args.live).run(args.seconds)
+    Dispatcher(args.db, args.erp_url, parse_pool(args.pool), args.live, args.stall_after).run(args.seconds)
 
 
 if __name__ == "__main__":

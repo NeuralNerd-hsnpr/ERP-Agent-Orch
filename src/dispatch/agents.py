@@ -33,6 +33,7 @@ import subprocess
 import threading
 import time
 from pathlib import Path
+from collections.abc import Callable
 from typing import Protocol
 
 import httpx
@@ -103,7 +104,7 @@ def invoice_lines(mission: dict, context: dict, labour_hours: float) -> dict:
 
 
 class ScriptedAgent:
-    """Deterministic stand-in for a model. broken=True makes it bill one labour hour too many."""
+    """Deterministic stand-in for a model: always answers correctly. Wrong answers are injected in missions."""
 
     def __init__(self, family: str, step_seconds: float = 0.4) -> None:
         self.family = family
@@ -119,15 +120,15 @@ class ScriptedAgent:
             return {"lines": [{"item_id": p["item_id"], "location": locations[p["item_id"]], "qty": p["qty"]}
                               for p in mission["parts"]]}
         if step in ("bill_customer", "reissue_invoice"):
-            hours = mission["labour_hours"] + (1 if broken else 0)
-            return invoice_lines(mission, context, hours)
+            return invoice_lines(mission, context, mission["labour_hours"])
         if step == "notify_customer":
             return {"message": f'Your visit "{mission["description"]}" is booked for {mission["scheduled_for"]} '
                                f'with {mission.get("team", "Team Red")}.'}
         raise AgentError(f"no plan for step {step}")
 
 
-def run_cli(cmd: list[str], workspace: Path, stall_seconds: float, total_seconds: float) -> tuple[int, list[str]]:
+def run_cli(cmd: list[str], workspace: Path, stall_seconds: float, total_seconds: float,
+            on_output: Callable[[], None] | None = None) -> tuple[int, list[str]]:
     """Run a CLI agent in its own workspace and watch its output stream for liveness.
 
     Every line the CLI prints counts as a sign of life. A CLI that prints
@@ -146,6 +147,8 @@ def run_cli(cmd: list[str], workspace: Path, stall_seconds: float, total_seconds
         for line in proc.stdout:
             lines.append(line)
             last_output = time.monotonic()
+            if on_output:
+                on_output()  # the worker reports this as progress on its mission
 
     thread = threading.Thread(target=reader, daemon=True)
     thread.start()
@@ -167,12 +170,19 @@ class ClaudeCodeAgent:
 
     def __init__(self, workspace: Path, stall_seconds: float = 120, total_seconds: float = 600) -> None:
         self.workspace, self.stall, self.total = workspace, stall_seconds, total_seconds
+        self.on_output: Callable[[], None] | None = None
+
+    @staticmethod
+    def model_args() -> list[str]:
+        """CLAUDE_MODEL (e.g. sonnet) picks the worker model without touching your own default."""
+        model = os.environ.get("CLAUDE_MODEL")
+        return ["--model", model] if model else []
 
     def plan(self, step: str, mission: dict, context: dict, findings: list, broken: bool = False) -> dict:
         code, lines = run_cli(
             ["claude", "-p", prompt_for(step, mission, context, findings),
-             "--output-format", "stream-json", "--verbose"],
-            self.workspace, self.stall, self.total,
+             "--output-format", "stream-json", "--verbose", *self.model_args()],
+            self.workspace, self.stall, self.total, self.on_output,
         )
         text = "".join(lines)
         result = None
@@ -200,13 +210,14 @@ class CodexAgent:
 
     def __init__(self, workspace: Path, stall_seconds: float = 120, total_seconds: float = 600) -> None:
         self.workspace, self.stall, self.total = workspace, stall_seconds, total_seconds
+        self.on_output: Callable[[], None] | None = None
 
     def plan(self, step: str, mission: dict, context: dict, findings: list, broken: bool = False) -> dict:
         if not (self.workspace / ".git").exists():
             self.workspace.mkdir(parents=True, exist_ok=True)
             subprocess.run(["git", "init", "-q"], cwd=self.workspace, check=True)
         code, lines = run_cli(["codex", "exec", prompt_for(step, mission, context, findings)],
-                              self.workspace, self.stall, self.total)
+                              self.workspace, self.stall, self.total, self.on_output)
         text = "".join(lines)
         if code != 0:
             if LIMIT_PATTERNS.search(text):

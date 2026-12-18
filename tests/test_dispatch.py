@@ -175,6 +175,8 @@ import json, os, sys, time
 mode = os.environ["FAKE_MODE"]
 print(json.dumps({"type": "system", "subtype": "init"}), flush=True)
 if mode == "ok":
+    with open(os.environ["FAKE_ARGS"], "w") as f:
+        json.dump(sys.argv[1:], f)
     print(json.dumps({"type": "result", "is_error": False,
                       "result": 'Here you go: {"message": "Booked for Monday."}'}), flush=True)
 elif mode == "limit":
@@ -199,9 +201,45 @@ def fake_claude(tmp_path, monkeypatch):
 def test_claude_code_adapter_reads_the_result_event(fake_claude, monkeypatch):
     from src.dispatch.agents import ClaudeCodeAgent
     monkeypatch.setenv("FAKE_MODE", "ok")
+    monkeypatch.setenv("FAKE_ARGS", str(fake_claude.parent / "args.json"))
     plan = ClaudeCodeAgent(fake_claude).plan("notify_customer", REQUEST, {}, [])
     assert plan == {"message": "Booked for Monday."}
     assert fake_claude.is_dir(), "the worker's own workspace was not created"
+
+
+def test_claude_model_comes_from_the_environment(fake_claude, monkeypatch, tmp_path):
+    from src.dispatch.agents import ClaudeCodeAgent
+    args_file = tmp_path / "args.json"
+    monkeypatch.setenv("FAKE_MODE", "ok")
+    monkeypatch.setenv("FAKE_ARGS", str(args_file))
+    monkeypatch.delenv("CLAUDE_MODEL", raising=False)
+    ClaudeCodeAgent(fake_claude).plan("notify_customer", REQUEST, {}, [])
+    assert "--model" not in json.loads(args_file.read_text())
+    monkeypatch.setenv("CLAUDE_MODEL", "sonnet")
+    ClaudeCodeAgent(fake_claude).plan("notify_customer", REQUEST, {}, [])
+    args = json.loads(args_file.read_text())
+    assert args[args.index("--model") + 1] == "sonnet"
+
+
+def test_pid_check_without_proc_treats_zombies_as_dead(monkeypatch):
+    """macOS has no /proc: the check falls back to ps and must still see a zombie as dead."""
+    import subprocess
+    from pathlib import Path
+
+    from src.dispatch import dispatcher
+    real_exists = Path.exists
+    monkeypatch.setattr(Path, "exists", lambda self: False if str(self).startswith("/proc/") else real_exists(self))
+    child = subprocess.Popen(["sleep", "30"])
+    try:
+        assert dispatcher.pid_alive(child.pid)
+        child.kill()
+        deadline = time.monotonic() + 5
+        while dispatcher.pid_alive(child.pid) and time.monotonic() < deadline:
+            time.sleep(0.05)  # not reaped yet, so the process is a zombie
+        assert not dispatcher.pid_alive(child.pid)
+    finally:
+        child.wait()
+    assert not dispatcher.pid_alive(child.pid)  # reaped and gone
 
 
 def test_claude_code_adapter_turns_a_limit_message_into_a_cooldown(fake_claude, monkeypatch):
@@ -227,3 +265,97 @@ def test_a_family_on_cooldown_cannot_claim(store):
     store.limit_family("openai", time.time() + 30)
     assert store.claim("openai-2", "openai", 30) is None, "a paused family claimed work"
     assert store.claim("codex-1", "codex", 30).mission_id == "J1"
+
+
+# ---- progress watchdog ------------------------------------------------------------
+
+def test_heartbeating_worker_whose_mission_does_not_move_is_killed_and_the_job_requeued(tmp_path, monkeypatch):
+    """A healthy heartbeat is not enough: no step done and no CLI output for too long is a stall."""
+    import subprocess
+
+    from src.dispatch import dispatcher as dispatcher_mod
+
+    db = tmp_path / "dispatch.db"
+    store = Store(db)
+    store.enqueue("service_request", REQUEST, mission_id="J1")
+    stuck = subprocess.Popen(["sleep", "60"])  # stands in for the worker process
+    try:
+        store.register_worker("w1", "claude_code", stuck.pid)
+        claim = store.claim("w1", "claude_code", 30)
+        assert claim is not None
+        monkeypatch.setattr(dispatcher_mod.ErpClient, "connect", staticmethod(lambda url: None))
+        d = dispatcher_mod.Dispatcher(str(db), "http://unused", pool={}, stalled_after=1.0)
+        d.children["w1"] = stuck
+
+        store.heartbeat("w1", progress_at=time.time())
+        d.supervise()
+        assert store.mission("J1")["status"] == "leased", "a worker that just made progress was killed"
+
+        store.heartbeat("w1", progress_at=time.time() - 5)  # heartbeat now, progress 5 s ago
+        d.supervise()
+        assert stuck.wait(timeout=5) is not None, "the stalled worker process was not killed"
+        assert store.mission("J1")["status"] == "queued"
+        assert store.worker("w1")["status"] == "dead"
+        killed = [e for e in store.events() if e["type"] == "stalled_worker_killed"]
+        assert killed and killed[0]["data"]["heartbeat_age"] < 1 and killed[0]["data"]["stalled_for"] >= 5
+    finally:
+        stuck.kill()
+        stuck.wait()
+
+
+def test_heartbeat_without_a_mission_does_not_touch_progress(store):
+    store.register_worker("w1", "codex", 1)
+    store.heartbeat("w1")
+    assert store.worker("w1")["last_progress"] is None
+
+
+def test_cli_output_counts_as_progress(fake_claude, monkeypatch):
+    from src.dispatch.agents import ClaudeCodeAgent
+    monkeypatch.setenv("FAKE_MODE", "ok")
+    monkeypatch.setenv("FAKE_ARGS", str(fake_claude.parent / "args.json"))
+    marks = []
+    a = ClaudeCodeAgent(fake_claude)
+    a.on_output = lambda: marks.append(time.time())
+    a.plan("notify_customer", REQUEST, {}, [])
+    assert len(marks) >= 2  # init event and result event
+
+
+# ---- injected wrong output and single-family pools ------------------------------
+
+def test_injected_bad_output_adds_exactly_one_labour_hour():
+    from src.dispatch.missions import add_labour_hour
+    plan = {"lines": [{"description": "SKU-1001 x2", "amount": 8.4}, {"description": "Labour 1.0 h", "amount": 85.0}],
+            "amount": 93.4}
+    wrong = add_labour_hour(plan, 85.0)
+    assert wrong["amount"] == 178.4
+    assert plan["amount"] == 93.4, "the original plan was changed in place"
+
+
+def test_correction_stays_in_the_family_when_no_other_family_is_running(store, erp):
+    store.register_worker("c1", "claude_code", 1)
+    store.register_worker("c2", "claude_code", 2)
+    store.enqueue("service_request", REQUEST, mission_id="J1")
+    store.add_fault("J1", "bill_customer", "bad_output")
+    claim = store.claim("c1", "claude_code", 30)
+    assert run_mission(store, erp, agent("claude_code"), "c1", claim) == "submitted"
+    assert verify(store, erp, "J1") == "correcting"
+    correction = store.missions("queued")[0]
+    assert json.loads(correction["exclude_families"]) == []
+    assert any(e["type"] == "same_family_correction" for e in store.events())
+    fix = store.claim("c2", "claude_code", 30)
+    assert fix is not None and fix.mission_id == correction["id"]
+    assert run_mission(store, erp, agent("claude_code"), "c2", fix) == "submitted"
+    assert verify(store, erp, fix.mission_id) == "done"
+
+
+def test_live_mode_end_to_end_with_a_stand_in_claude_cli(tmp_path, monkeypatch):
+    """The --live path (real adapter, workspaces, streamed liveness, injected faults) with a stand-in CLI."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parent.parent
+    monkeypatch.setenv("PATH", f"{root / 'tests' / 'support'}:{__import__('os').environ['PATH']}")
+    monkeypatch.setenv("ERP_AGENT_ROOT", str(root))
+    rows = fault_demo.run(tmp_path / "run", port=8014, pool="claude_code:2", live=True, quiet=True,
+                          restart_after=3.0, timeout=150.0, stall_after=8.0)
+    failed = [(name, detail) for name, ok, detail in rows if not ok]
+    assert not failed, failed
+    assert any((tmp_path / "run" / "workspaces").iterdir()), "live workers did not get their own workspaces"

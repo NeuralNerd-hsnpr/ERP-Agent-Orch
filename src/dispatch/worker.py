@@ -2,8 +2,12 @@
 
     python -m src.dispatch.worker --id w1 --family codex --db data/dispatch.db --erp-url http://127.0.0.1:8011
 
-A background thread does two jobs every heartbeat: it reports the worker as
-alive, and it renews the lease on the mission in hand. If a renewal fails, the
+A background thread does three jobs every heartbeat: it reports the worker as
+alive, renews the lease on the mission in hand, and reports when that mission
+last made progress (a step finished, or the CLI printed something). The last
+one matters because a heartbeat thread can stay healthy while the task itself
+is stuck; the supervisor kills a worker whose heartbeat is fine but whose
+mission has not moved for too long. If a renewal fails, the
 lease is gone (the supervisor gave the mission to someone else) and the worker
 stops at the next step boundary.
 
@@ -15,6 +19,7 @@ Faults for the demo are read from the store and injected here, at the step
 where they are registered:
 
     freeze              stop every heartbeat and hang: the supervisor must kill and replace the worker
+    stall               hang the task while the heartbeat and lease renewals carry on looking healthy
     freeze_then_wake    stop renewing the lease but stay alive, wake later and try to write
     crash_after_effect  do the ERP write, then exit before recording the checkpoint
     usage_limit         the model refuses with a usage limit before doing anything
@@ -45,17 +50,23 @@ class Heartbeat(threading.Thread):
         self.lost = threading.Event()
         self.renewing = True   # off for freeze_then_wake: alive, but the lease lapses
         self.beating = True    # off for freeze: looks dead to the supervisor
+        self.progress_at = time.time()
+
+    def mark(self) -> None:
+        """The mission in hand moved forward. Called from the main loop and the CLI reader."""
+        self.progress_at = time.time()
 
     def hold(self, claim: Claim | None) -> None:
         self.claim = claim
+        self.progress_at = time.time()
         self.lost.clear()
         self.renewing = True
 
     def run(self) -> None:
         while True:
             if self.beating:
-                self.store.heartbeat(self.worker_id)
                 claim = self.claim
+                self.store.heartbeat(self.worker_id, self.progress_at if claim else None)
                 if claim and self.renewing and not self.lost.is_set():
                     if not self.store.renew(claim.mission_id, self.worker_id, claim.token, CONFIG.lease_seconds):
                         self.lost.set()
@@ -92,18 +103,25 @@ def run_mission(store: Store, erp: ErpClient, agent: Agent, worker_id: str, clai
         if done is not None:
             context[step] = done
             store.event("step_skipped_checkpoint", mid, worker_id, step=step)
+            if heartbeat:
+                heartbeat.mark()
             continue
 
         fault = store.take_fault(claim.root_id, step)
         if fault:
-            store.event("fault_injected", mid, worker_id, step=step, fault=fault)
+            store.event("fault_injected", mid, worker_id, step=step, fault=fault, injected=True,
+                        family=agent.family)
         if fault == "freeze" and heartbeat:
             heartbeat.beating = False
             while True:
                 time.sleep(3600)
+        if fault == "stall":
+            while True:  # heartbeat thread keeps beating and renewing; only the progress watchdog notices
+                time.sleep(3600)
         if fault == "freeze_then_wake" and heartbeat:
             heartbeat.renewing = False
-            time.sleep(CONFIG.lease_seconds * 3)
+            # Long enough for the lease to lapse and the job to move on, short of the stall watchdog.
+            time.sleep(CONFIG.lease_seconds * 2)
             store.event("worker_woke", mid, worker_id, step=step, token=claim.token)
         if fault == "usage_limit":
             return hit_usage_limit(store, worker_id, agent.family, claim, step, CONFIG.usage_cooldown_seconds,
@@ -129,6 +147,8 @@ def run_mission(store: Store, erp: ErpClient, agent: Agent, worker_id: str, clai
         if not store.save_checkpoint(mid, step, result, worker_id, claim.token):
             return "lost"
         context[step] = result
+        if heartbeat:
+            heartbeat.mark()
 
     store.submit(mid, worker_id, claim.token, agent.family)
     return "submitted"
@@ -149,6 +169,8 @@ def main() -> None:
     erp = ErpClient.connect(args.erp_url)
     heartbeat = Heartbeat(args.db, args.id)
     heartbeat.start()
+    if hasattr(agent, "on_output"):
+        agent.on_output = heartbeat.mark  # every line the CLI prints counts as progress
 
     while True:
         me = store.worker(args.id)

@@ -215,19 +215,25 @@ class Store:
                      json.loads(row["findings"] or "[]"), row["attempt"])
 
     def renew(self, mission_id: str, worker_id: str, token: int, lease_seconds: float) -> bool:
-        """Extend a lease. False means the lease is gone: stop working on the mission."""
+        """Extend a lease. False means the lease is gone: stop working on the mission.
+
+        An expired lease cannot be renewed, even before the supervisor requeues it:
+        renew, holds, submit and save_checkpoint all require token, owner AND an
+        unexpired lease in the same statement.
+        """
         with self.tx():
             cur = self.con.execute(
                 "UPDATE missions SET lease_expires = ?, updated_at = ?"
-                " WHERE id = ? AND status = 'leased' AND lease_worker = ? AND fence = ?",
-                (time.time() + lease_seconds, time.time(), mission_id, worker_id, token),
+                " WHERE id = ? AND status = 'leased' AND lease_worker = ? AND fence = ? AND lease_expires > ?",
+                (time.time() + lease_seconds, time.time(), mission_id, worker_id, token, time.time()),
             )
             return cur.rowcount == 1
 
     def holds(self, mission_id: str, worker_id: str, token: int) -> bool:
         row = self.con.execute(
-            "SELECT 1 FROM missions WHERE id = ? AND status = 'leased' AND lease_worker = ? AND fence = ?",
-            (mission_id, worker_id, token),
+            "SELECT 1 FROM missions WHERE id = ? AND status = 'leased' AND lease_worker = ? AND fence = ?"
+            " AND lease_expires > ?",
+            (mission_id, worker_id, token, time.time()),
         ).fetchone()
         return row is not None
 
@@ -271,8 +277,8 @@ class Store:
             cur = self.con.execute(
                 "UPDATE missions SET status = 'awaiting_verification', produced_by_family = ?,"
                 " lease_worker = NULL, lease_expires = NULL, updated_at = ?"
-                " WHERE id = ? AND status = 'leased' AND lease_worker = ? AND fence = ?",
-                (family, time.time(), mission_id, worker_id, token),
+                " WHERE id = ? AND status = 'leased' AND lease_worker = ? AND fence = ? AND lease_expires > ?",
+                (family, time.time(), mission_id, worker_id, token, time.time()),
             )
             if cur.rowcount == 1:
                 self.con.execute("UPDATE workers SET status = 'idle' WHERE id = ?", (worker_id,))
@@ -291,8 +297,9 @@ class Store:
         """Record a finished step, but only for the worker holding the current token."""
         with self.tx():
             current = self.con.execute(
-                "SELECT 1 FROM missions WHERE id = ? AND status = 'leased' AND lease_worker = ? AND fence = ?",
-                (mission_id, worker_id, token),
+                "SELECT 1 FROM missions WHERE id = ? AND status = 'leased' AND lease_worker = ? AND fence = ?"
+                " AND lease_expires > ?",
+                (mission_id, worker_id, token, time.time()),
             ).fetchone()
             if current is None:
                 self._event("checkpoint_refused", mission_id, worker_id, step=step, token=token)

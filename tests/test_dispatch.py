@@ -82,6 +82,41 @@ def test_expired_lease_is_requeued_and_the_old_token_stops_working(store):
     assert store.save_checkpoint("J1", "check_stock", {}, "w2", 2)
 
 
+def test_expired_lease_stops_the_holder_even_before_it_is_requeued(store):
+    """Expiry alone ends the right to act: no renew, no checkpoint, no submit, no write check."""
+    store.enqueue("service_request", REQUEST, mission_id="J1")
+    claim = store.claim("w1", "codex", lease_seconds=0.05)
+    time.sleep(0.1)  # expired, and no supervisor has run: the row still says leased to w1, token 1
+    assert store.mission("J1")["status"] == "leased" and store.mission("J1")["lease_worker"] == "w1"
+    assert not store.holds("J1", "w1", claim.token)
+    assert not store.renew("J1", "w1", claim.token, lease_seconds=30), "an expired lease was revived"
+    assert not store.save_checkpoint("J1", "check_stock", {}, "w1", claim.token)
+    assert not store.submit("J1", "w1", claim.token, "codex")
+    assert store.mission("J1")["status"] == "leased"
+
+
+def test_requeue_on_expiry_revokes_the_old_token_at_the_erp(store, erp, monkeypatch, tmp_path):
+    """Between expiry and the next claim, the ERP already refuses the old holder's writes."""
+    from src.dispatch import dispatcher as dispatcher_mod
+    from src.dispatch.erp_client import StaleFence as Stale
+    monkeypatch.setattr(dispatcher_mod.ErpClient, "connect", staticmethod(lambda url: erp))
+    d = dispatcher_mod.Dispatcher(str(store.path), "http://unused", pool={})
+    store.enqueue("service_request", REQUEST, mission_id="J1")
+    claim = store.claim("w1", "codex", lease_seconds=0.05)
+    erp.register_fence("J1", claim.token)
+    time.sleep(0.1)
+    d.supervise()
+    assert store.mission("J1")["status"] == "queued"
+    body = {"root_id": "J1", "customer": "Customer Two", "message": "booked"}
+    with pytest.raises(Stale):
+        erp.write("/notifications", "J1", claim.token, "J1:notify_customer", body)
+    assert erp.get("/notifications", root_id="J1") == []
+    nxt = store.claim("w2", "openai", lease_seconds=30)
+    assert nxt.token == claim.token + 1
+    erp.register_fence("J1", nxt.token)
+    assert not erp.write("/notifications", "J1", nxt.token, "J1:notify_customer", body).replayed
+
+
 def test_erp_refuses_stale_tokens_and_replays_repeated_keys(erp):
     erp.register_fence("J1", 2)
     body = {"root_id": "J1", "customer": "Customer Two", "message": "booked"}

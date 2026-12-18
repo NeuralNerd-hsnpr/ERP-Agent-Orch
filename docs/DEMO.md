@@ -86,17 +86,16 @@ lease each step was done under.
 
 ### 4. Obsolete results are rejected (JOB-101)
 
-The worker stops renewing its lease, the lease expires, the job is requeued,
-and the worker wakes later and tries to carry on. Depending on timing, one of
-two guards stops it:
+The worker stops renewing its lease, the lease expires, and the worker wakes
+later and tries to carry on. Two things stop it:
 
-- another worker already holds the job with a higher token, so the ERP
-  refuses the write: `stale_write_rejected` (HTTP 409);
-- nobody has claimed it yet, so the ERP accepts the only write, but the old
-  worker's checkpoint is refused (`checkpoint_refused`) and the next worker's
-  identical write is replayed rather than repeated.
+- from the moment the lease expires, the store refuses its renewals,
+  checkpoints and hand-in, even if the supervisor has not requeued the job yet;
+- when the supervisor requeues the job it registers the next token with the
+  ERP straight away (`fence_revoked`), so the ERP refuses the old token
+  (`stale_write_rejected`, HTTP 409) before any other worker has claimed it.
 
-Either way the ERP holds one work order for JOB-101:
+The ERP holds one work order for JOB-101:
 
 ```
 sqlite3 data/erp.db "select root_id, count(*) from work_orders group by root_id"

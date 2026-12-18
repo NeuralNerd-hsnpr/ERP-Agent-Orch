@@ -114,6 +114,18 @@ class Dispatcher:
         for mission in self.store.leased_by(worker["id"]):
             self.store.requeue(mission["id"], reason=reason, worker_id=worker["id"])
 
+    def revoke(self, mission_id: str, token: int) -> None:
+        """Tell the ERP the expired token is dead before anyone reclaims the mission.
+
+        The next claim gets token + 1, so registering it now makes the ERP refuse
+        the old holder's writes immediately, not only after a new worker shows up.
+        """
+        try:
+            self.erp.register_fence(mission_id, token + 1)
+            self.store.event("fence_revoked", mission_id, token=token, registered=token + 1)
+        except Exception as exc:  # the store already refuses the old token; the ERP is a second line
+            self.store.event("fence_revoke_failed", mission_id, token=token, error=type(exc).__name__)
+
     def supervise(self) -> None:
         now = time.time()
         for worker in self.store.workers():
@@ -135,8 +147,9 @@ class Dispatcher:
                             stalled_for=round(now - worker["last_progress"], 1))
 
         for mission in self.store.expired_leases():
-            self.store.requeue(mission["id"], reason="lease_expired", worker_id=mission["lease_worker"],
-                               token=mission["fence"])
+            if self.store.requeue(mission["id"], reason="lease_expired", worker_id=mission["lease_worker"],
+                                  token=mission["fence"]):
+                self.revoke(mission["id"], mission["fence"])
 
         counts = {family: 0 for family in self.pool}
         for worker in self.store.workers():

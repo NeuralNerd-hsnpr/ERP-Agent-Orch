@@ -15,7 +15,7 @@ by the real CLI.
 ## Before the session
 
 ```
-git clone https://github.com/NeuralNerd-hsnpr/erp-agent-orch.git && cd erp-agent-orch
+git clone https://github.com/NeuralNerd-hsnpr/ERP-Agent-Orch.git && cd ERP-Agent-Orch
 git checkout durable-dispatch
 python3 -m venv .venv                                            # Python 3.11 or newer && source .venv/bin/activate
 pip install -r requirements.txt

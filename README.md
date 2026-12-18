@@ -13,9 +13,9 @@ rule from any real system is modelled.
 The second half of the repo, `src/dispatch`, runs the same domain as long-lived
 work instead of chat: a pool of model workers (Claude Code, Codex, OpenAI)
 takes service-request missions from a durable queue and carries them out
-against the ERP, and the system survives workers that hang, crash, freeze or
-hit usage limits, a dispatcher that is killed mid-run, and models that get the
-answer wrong. See [Durable dispatch](#durable-dispatch).
+against the ERP, and the system survives workers that hang, crash, freeze,
+get stuck while still heartbeating or hit usage limits, a dispatcher that is
+killed mid-run, and models that get the answer wrong. See [Durable dispatch](#durable-dispatch).
 
 ## Running it
 

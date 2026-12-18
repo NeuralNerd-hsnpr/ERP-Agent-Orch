@@ -165,6 +165,7 @@ tests/test_dispatch.py  one test per dispatch guarantee, plus the full fault dem
 tests/support/claude    stand-in claude CLI used to test the live path without a login
 docs/sample-run/    a committed fault-demo run: report and full event log
 docs/DEMO.md        step-by-step script for a live session with real Claude Code workers
+live_check.py       readiness checks for a live run, then an optional short or full live run
 ```
 
 ## Durable dispatch
@@ -298,7 +299,7 @@ resumes after the cooldown, and corrections stay in the family (logged as
 family instead. `CodexAgent` (`codex exec`) and `OpenAIAgent` (chat
 completions, `OPENAI_API_KEY` and `OPENAI_MODEL`) implement the same interface.
 
-A walkthrough of a live session, step by step, is in
+`python live_check.py` checks that a machine is ready for this (and `--run quick` does a short live run that ends with a pass/fail verdict). A walkthrough of a live session, step by step, is in
 [`docs/DEMO.md`](docs/DEMO.md).
 
 The dispatcher and workers can also run on their own:

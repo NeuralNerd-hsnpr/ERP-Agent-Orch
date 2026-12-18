@@ -17,6 +17,10 @@ sys.path.insert(0, os.environ["ERP_AGENT_ROOT"])
 from src.dispatch.agents import ScriptedAgent  # noqa: E402
 
 prompt = sys.argv[sys.argv.index("-p") + 1]
+if "Step: " not in prompt:  # a plain prompt, e.g. live_check.py's login test
+    print(json.dumps({"type": "result", "is_error": False, "result": "OK",
+                      "modelUsage": {"stand-in": {"inputTokens": 1, "outputTokens": 1}}}))
+    sys.exit(0)
 step = re.search(r"^Step: (\w+)$", prompt, re.M).group(1)
 mission = json.loads(re.search(r"Service request:\n(\{.*?\n\})\n", prompt, re.S).group(1))
 context = json.loads(re.search(r"Results of earlier steps:\n(\{.*?\n\}|\{\})\n", prompt, re.S).group(1))

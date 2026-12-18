@@ -16,19 +16,16 @@ by the real CLI.
 
 ```
 git clone https://github.com/NeuralNerd-hsnpr/ERP-Agent-Orch.git && cd ERP-Agent-Orch
-git checkout durable-dispatch
-python3 -m venv .venv                                            # Python 3.11 or newer && source .venv/bin/activate
+python3 -m venv .venv                    # Python 3.11 or newer
+source .venv/bin/activate
 pip install -r requirements.txt
-claude -p "Reply with the single word OK" --output-format json   # logged in, prints "result":"OK"
-echo $ANTHROPIC_API_KEY                                          # empty: the subscription is used
-pytest -q                                                        # all green, about a minute
+python live_check.py                     # checks Python, packages, the claude login and the port
+python live_check.py --run quick         # 3 jobs with real Claude Code workers, ends with LIVE RUN VERIFIED
 ```
 
-Run the scripted scenario once so the shape of the output is familiar:
-
-```
-python fault_demo.py
-```
+`live_check.py` stops with a FAIL line and the fix if anything is missing,
+for example a `claude` CLI that is not logged in, or an `ANTHROPIC_API_KEY`
+that would be billed instead of your subscription.
 
 ## During the session
 

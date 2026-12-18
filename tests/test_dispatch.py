@@ -504,3 +504,27 @@ def test_nested_transactions_commit_or_roll_back_together(store):
         store.enqueue("service_request", REQUEST, mission_id="J1")
         raise RuntimeError("abort")
     assert store.mission("J1") is None
+
+
+# ---- live_check.py ----------------------------------------------------------------
+
+def test_live_check_preflight_passes_with_a_logged_in_cli(monkeypatch):
+    import os
+    from pathlib import Path
+    import live_check
+    root = Path(__file__).resolve().parent.parent
+    monkeypatch.setenv("PATH", f"{root / 'tests' / 'support'}:{os.environ['PATH']}")
+    monkeypatch.setenv("ERP_AGENT_ROOT", str(root))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    rows = live_check.preflight(port=8015)
+    assert [name for name, ok, _, _ in rows if not ok] == []
+    assert any(name == "Claude answers non-interactively" for name, *_ in rows)
+
+
+def test_live_check_preflight_reports_a_missing_cli_and_an_api_key(monkeypatch, tmp_path):
+    import live_check
+    monkeypatch.setenv("PATH", str(tmp_path))  # no claude here
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    failed = {name: fix for name, ok, _, fix in live_check.preflight(port=8016) if not ok}
+    assert "claude CLI on PATH" in failed and "log in" in failed["claude CLI on PATH"]
+    assert "ANTHROPIC_API_KEY not set" in failed

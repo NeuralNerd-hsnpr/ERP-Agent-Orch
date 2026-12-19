@@ -1,0 +1,7 @@
+# Only what the dispatch layer, fault_demo.py and live_check.py need.
+# No compilers required: every package ships prebuilt wheels.
+# (requirements.txt also covers the chat orchestrator: anthropic, mcp, chromadb.)
+fastapi==0.141.1
+uvicorn==0.52.4
+httpx==0.28.1
+pytest==9.1.1

@@ -27,6 +27,8 @@ class Config:
     usage_cooldown_seconds: float = 8.0 # pause for a worker that hit a usage limit
     max_corrections: int = 2            # correction rounds before escalating to a person
     checker_family: str = "checker"     # QC workers: claim only verify missions, never produce work
+    slack_visibility_grace_seconds: float = 5.0  # wait before looking for an unconfirmed post in history
+    slack_reconcile_checks: int = 3     # history checks before an unconfirmed post is held for review
     max_failed_deliveries: int = 3      # crashes, expiries or agent errors before a mission goes to a person
     labour_rate: float = 85.0           # per hour, used to price service requests
 

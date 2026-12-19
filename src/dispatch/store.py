@@ -94,7 +94,10 @@ CREATE TABLE IF NOT EXISTS outbox (
     created_at      REAL NOT NULL,
     attempts        INTEGER NOT NULL DEFAULT 0,
     next_attempt_at REAL NOT NULL DEFAULT 0,
-    sent_at         REAL
+    sent_at         REAL,
+    state           TEXT NOT NULL DEFAULT 'pending',  -- pending | uncertain | held | sent
+    checks          INTEGER NOT NULL DEFAULT 0,        -- history checks made for an uncertain post
+    slack_ts        TEXT                               -- Slack's id for the posted message
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -137,6 +140,11 @@ class Store:
             self.con.execute("ALTER TABLE missions ADD COLUMN claim_request TEXT")
         if "role" not in columns:
             self.con.execute("ALTER TABLE missions ADD COLUMN role TEXT NOT NULL DEFAULT 'work'")
+        columns = {r["name"] for r in self.con.execute("PRAGMA table_info(outbox)")}
+        for name, ddl in (("state", "TEXT NOT NULL DEFAULT 'pending'"), ("checks", "INTEGER NOT NULL DEFAULT 0"),
+                          ("slack_ts", "TEXT")):
+            if name not in columns:  # outbox created before delivery reconciliation
+                self.con.execute(f"ALTER TABLE outbox ADD COLUMN {name} {ddl}")
         self._tx_depth = 0
 
     def close(self) -> None:
@@ -479,15 +487,30 @@ class Store:
         rows = self.con.execute("SELECT * FROM outbox WHERE sent_at IS NULL ORDER BY id").fetchall()
         return [dict(r) for r in rows]
 
-    def outbox_due(self, now: float) -> list[dict]:
+    def outbox_due(self, now: float, state: str = "pending") -> list[dict]:
         rows = self.con.execute(
-            "SELECT * FROM outbox WHERE sent_at IS NULL AND next_attempt_at <= ? ORDER BY id", (now,)
+            "SELECT * FROM outbox WHERE state = ? AND next_attempt_at <= ? ORDER BY id", (state, now)
         ).fetchall()
         return [dict(r) for r in rows]
 
-    def outbox_sent(self, message_id: int, now: float) -> None:
+    def outbox_sent(self, message_id: int, now: float, slack_ts: str | None = None, attempted: bool = True) -> None:
         with self.tx():
-            self.con.execute("UPDATE outbox SET sent_at = ?, attempts = attempts + 1 WHERE id = ?", (now, message_id))
+            self.con.execute(
+                "UPDATE outbox SET state = 'sent', sent_at = ?, slack_ts = COALESCE(?, slack_ts),"
+                " attempts = attempts + ? WHERE id = ?", (now, slack_ts, 1 if attempted else 0, message_id))
+
+    def outbox_uncertain(self, message_id: int, next_check_at: float, checked: bool = False) -> None:
+        """The post may or may not have reached Slack: check history before doing anything else."""
+        with self.tx():
+            self.con.execute(
+                "UPDATE outbox SET state = 'uncertain', next_attempt_at = ?, checks = checks + ?,"
+                " attempts = attempts + ? WHERE id = ?",
+                (next_check_at, 1 if checked else 0, 0 if checked else 1, message_id))
+
+    def outbox_hold(self, message_id: int) -> None:
+        """Delivery cannot be confirmed either way: keep it for a person, never repost on a guess."""
+        with self.tx():
+            self.con.execute("UPDATE outbox SET state = 'held' WHERE id = ?", (message_id,))
 
     def outbox_retry_later(self, message_id: int, now: float) -> None:
         """Back off 2, 4, 8 ... seconds, at most 5 minutes between tries."""

@@ -671,3 +671,100 @@ def test_the_same_result_cannot_be_verified_twice(store, erp):
     assert verify(store, erp, "J1") == "refused"
     assert [r["root_id"] for r in store.con.execute("SELECT root_id FROM deliveries")] == ["J1"]
     assert store.claim("q1", "checker", 30, role="check") is None, "the QC mission was not closed by the verdict"
+
+
+# ---- Slack: ambiguous outcomes are reconciled, never blindly reposted -----------------
+
+class FakeSlack:
+    """Slack's Web API, as an httpx transport: chat.postMessage and conversations.history."""
+
+    def __init__(self, post_outcomes):
+        import httpx
+        self.httpx = httpx
+        self.outcomes = list(post_outcomes)  # per post: "ok", "ok_but_timeout", "timeout_unsent", "error"
+        self.posts, self.channel = [], []
+
+    def handler(self, request):
+        import json as _json
+        if request.url.path.endswith("chat.postMessage"):
+            body = _json.loads(request.content)
+            self.posts.append(body)
+            outcome = self.outcomes.pop(0)
+            if outcome in ("ok", "ok_but_timeout"):
+                self.channel.append({"text": body["text"], "ts": str(len(self.posts)), "metadata": body["metadata"]})
+            if outcome in ("ok_but_timeout", "timeout_unsent"):
+                raise self.httpx.ReadTimeout("no response", request=request)
+            if outcome == "error":
+                return self.httpx.Response(200, json={"ok": False, "error": "ratelimited"})
+            return self.httpx.Response(200, json={"ok": True, "ts": str(len(self.posts))})
+        if request.url.path.endswith("conversations.history"):
+            return self.httpx.Response(200, json={"ok": True, "messages": list(reversed(self.channel))})
+        return self.httpx.Response(404)
+
+    def client(self):
+        return self.httpx.Client(transport=self.httpx.MockTransport(self.handler))
+
+
+@pytest.fixture
+def slack_bot(monkeypatch):
+    monkeypatch.delenv("SLACK_WEBHOOK_URL", raising=False)
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-test")
+    monkeypatch.setenv("SLACK_CHANNEL", "C123")
+
+
+def test_a_post_whose_answer_was_lost_is_found_in_history_and_not_reposted(store, slack_bot):
+    from src.dispatch import notify as notify_mod
+    slack = FakeSlack(["ok_but_timeout"])
+    store.outbox_add("Job J1 delivered")
+    notify_mod.flush(store, now=100, client=slack.client())
+    assert store.outbox_pending()[0]["state"] == "uncertain"
+    notify_mod.flush(store, now=101, client=slack.client())  # inside the visibility grace: no check yet
+    notify_mod.flush(store, now=200, client=slack.client())
+    assert store.outbox_pending() == []
+    assert len(slack.posts) == 1 and len(slack.channel) == 1
+    assert any(e["type"] == "slack_reconciled" for e in store.events())
+
+
+def test_an_unconfirmed_post_is_held_for_review_not_reposted(store, slack_bot):
+    from src.config import CONFIG
+    from src.dispatch import notify as notify_mod
+    slack = FakeSlack(["timeout_unsent"])
+    store.outbox_add("Job J1 delivered")
+    t = 100.0
+    notify_mod.flush(store, now=t, client=slack.client())
+    for _ in range(CONFIG.slack_reconcile_checks + 1):
+        t += CONFIG.slack_visibility_grace_seconds + 1
+        notify_mod.flush(store, now=t, client=slack.client())
+    held = store.outbox_pending()
+    assert len(held) == 1 and held[0]["state"] == "held"
+    assert len(slack.posts) == 1, "an unconfirmed message was posted again"
+    assert any(e["type"] == "slack_delivery_held" for e in store.events())
+
+
+def test_a_definite_slack_error_is_retried_and_sent(store, slack_bot):
+    from src.dispatch import notify as notify_mod
+    slack = FakeSlack(["error", "ok"])
+    store.outbox_add("Job J1 delivered")
+    notify_mod.flush(store, now=100, client=slack.client())
+    assert store.outbox_pending()[0]["state"] == "pending"
+    notify_mod.flush(store, now=1000, client=slack.client())
+    assert store.outbox_pending() == [] and len(slack.channel) == 1
+    assert slack.posts[-1]["metadata"]["event_payload"]["outbox_id"] == 1
+
+
+def test_webhook_ambiguous_outcome_is_held_because_it_cannot_be_checked(store, monkeypatch):
+    from src.config import CONFIG
+    from src.dispatch import notify as notify_mod
+    monkeypatch.delenv("SLACK_BOT_TOKEN", raising=False)
+    monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://hooks.example.invalid/x")
+    posts = []
+
+    def lost_answer(url, json, timeout):
+        posts.append(json["text"])
+        raise notify_mod.httpx.ReadTimeout("no response")
+
+    monkeypatch.setattr(notify_mod.httpx, "post", lost_answer)
+    store.outbox_add("Job J1 delivered")
+    notify_mod.flush(store, now=100)
+    notify_mod.flush(store, now=100 + CONFIG.slack_visibility_grace_seconds + 1)
+    assert store.outbox_pending()[0]["state"] == "held" and len(posts) == 1

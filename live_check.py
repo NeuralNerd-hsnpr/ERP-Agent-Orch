@@ -2,7 +2,12 @@
 
     python live_check.py                 # checks only, about 10 seconds
     python live_check.py --run quick     # checks, then 3 jobs with real Claude Code workers, ~3-5 min
-    python live_check.py --run full      # checks, then all 7 jobs (the full recording), ~8-12 min
+    python live_check.py --run full      # checks, then all 8 jobs (the full recording), ~8-12 min
+    python live_check.py --run cycles --cycles 10   # 10 consecutive end-to-end cycles, ~2-3 min each
+
+Slack: with SLACK_BOT_TOKEN and SLACK_CHANNEL set, delivery and escalation
+messages are posted to that channel (and checked against its history when a
+post's outcome is unknown). Without them they are recorded as dry runs.
 
 Every run also writes an evidence bundle next to its report and zips it:
 the source revision, the environment, the automated test results, the pass/fail
@@ -29,7 +34,8 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-QUICK_JOBS = ["JOB-102", "JOB-103", "JOB-107"]  # crash after an action, wrong invoice, stuck worker
+QUICK_JOBS = ["JOB-102", "JOB-103", "JOB-107", "JOB-108"]  # crash after an action, wrong invoice, stuck worker,
+                                                            # hung checker
 
 
 def check(name: str, ok: bool, detail: str, fix: str = "") -> tuple[str, bool, str, str]:
@@ -63,7 +69,29 @@ def preflight(port: int = 8011) -> list[tuple[str, bool, str, str]]:
                       "stop the other process, or pass --port to fault_demo.py"))
     if claude:
         rows.append(claude_answers(claude))
+    rows.append(slack_ready())
     return rows
+
+
+def slack_ready() -> tuple[str, bool, str, str]:
+    """Which Slack mode the run will use, and for the bot: that it can read its channel."""
+    token, channel = os.environ.get("SLACK_BOT_TOKEN"), os.environ.get("SLACK_CHANNEL")
+    if not (token and channel):
+        if os.environ.get("SLACK_WEBHOOK_URL"):
+            return check("Slack", True, "webhook: messages are posted; an unknown outcome is held for review")
+        return check("Slack", True, "dry run: messages go to the event log (set SLACK_BOT_TOKEN and SLACK_CHANNEL to post)")
+    import httpx
+    try:
+        data = httpx.get("https://slack.com/api/conversations.history", params={"channel": channel, "limit": 1},
+                         headers={"Authorization": f"Bearer {token}"}, timeout=10).json()
+    except Exception as exc:
+        return check("Slack bot can read the channel", False, f"{type(exc).__name__}: {exc}",
+                     "check your connection")
+    if not data.get("ok"):
+        return check("Slack bot can read the channel", False, data.get("error", "not ok"),
+                     "add the chat:write and channels:history scopes, reinstall the app, "
+                     "and /invite the app to the channel")
+    return check("Slack bot can read the channel", True, f"channel {channel}: messages will be posted there")
 
 
 def claude_answers(claude: str) -> tuple[str, bool, str, str]:
@@ -112,7 +140,9 @@ def write_evidence(out: Path, mode: str, rows: list[tuple[str, bool, str]],
         f"local changes: {'none' if not dirty else chr(10) + dirty}\n")
     (out / "environment.txt").write_text(
         f"run started: {out.name}\npython: {platform.python_version()}\nos: {platform.platform()}\n"
-        f"claude cli: {version}\nCLAUDE_MODEL: {os.environ.get('CLAUDE_MODEL', 'default')}\n\npreflight:\n"
+        f"claude cli: {version}\nCLAUDE_MODEL: {os.environ.get('CLAUDE_MODEL', 'default')}\n"
+        f"slack: {'bot ' + os.environ['SLACK_CHANNEL'] if os.environ.get('SLACK_BOT_TOKEN') and os.environ.get('SLACK_CHANNEL') else 'webhook' if os.environ.get('SLACK_WEBHOOK_URL') else 'dry run'}\n"
+        "\npreflight:\n"
         + "".join(f"  {'PASS' if ok else 'FAIL'}  {name}: {detail}\n" for name, ok, detail, _ in preflight_rows))
     (out / "tests.txt").write_text(tests)
     (out / "checks.txt").write_text(
@@ -126,13 +156,15 @@ Source: commit in revision.txt (git checkout <commit>).
 python3 -m venv .venv && source .venv/bin/activate     # Python 3.11 or newer
 pip install -r requirements-dispatch.txt
 python live_check.py                                     # readiness checks
-python live_check.py --run {mode}                        # the same run, with a logged-in Claude Code CLI
+python live_check.py --run {mode}{" --cycles " + str(len(rows)) if mode == "cycles" else ""}    # the same run, with a logged-in Claude Code CLI
 python -m pytest -q tests/test_dispatch.py               # the automated tests
 ```
 
 Files in this bundle:
 
 - report.md: the pass/fail table, final job states and the timeline
+  (for a cycles run: one line per cycle; each cycle-NN/ folder has its own
+  report, event log and databases)
 - events.jsonl: every event of the run, one JSON object per line
 - checks.txt, tests.txt: the run's checks and the automated test results
 - revision.txt, environment.txt: source revision, machine and CLI versions
@@ -146,14 +178,14 @@ paths. This is a demonstration sample: SQLite, one host, a mock ERP.
 """)
     # Fold each database's write-ahead log into the file and copy the ERP's own
     # records in, so the bundle holds two self-contained SQLite files.
-    for db in (out / "dispatch.db", ROOT / "data" / "erp.db"):
+    for db in [*out.rglob("dispatch.db"), ROOT / "data" / "erp.db"]:
         if db.exists():
             with sqlite3.connect(db) as con:
                 con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     erp_db = ROOT / "data" / "erp.db"
-    if erp_db.exists():
+    if erp_db.exists() and not (out / "erp.db").exists() and mode != "cycles":
         shutil.copy2(erp_db, out / "erp.db")
-    for leftover in out.glob("*.db-*"):
+    for leftover in out.rglob("*.db-*"):
         leftover.unlink()
     return Path(shutil.make_archive(str(out), "zip", root_dir=out.parent, base_dir=out.name))
 
@@ -166,7 +198,8 @@ def print_rows(rows: list[tuple[str, bool, str, str]]) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--run", choices=["quick", "full"], help="after the checks, do a live run")
+    parser.add_argument("--run", choices=["quick", "full", "cycles"], help="after the checks, do a live run")
+    parser.add_argument("--cycles", type=int, default=10, help="number of consecutive cycles for --run cycles")
     parser.add_argument("--stall-after", type=float, default=30.0,
                         help="seconds without progress before a stuck worker is killed (default 30)")
     parser.add_argument("--port", type=int, default=8011)
@@ -197,8 +230,12 @@ def main() -> int:
     out = ROOT / "data" / "runs" / f"live-{datetime.now():%Y%m%d-%H%M%S}"
     print(f"\nLive run ({args.run}): Claude Code workers, model "
           f"{os.environ.get('CLAUDE_MODEL', 'your Claude Code default')}. Results go to {out}\n")
-    rows = fault_demo.run(out, port=args.port, pool="claude_code:2", live=True,
-                          jobs=jobs, stall_after=args.stall_after)
+    if args.run == "cycles":
+        rows = fault_demo.run_cycles(out, args.cycles, port=args.port, pool="claude_code:2", live=True,
+                                     stall_after=args.stall_after)
+    else:
+        rows = fault_demo.run(out, port=args.port, pool="claude_code:2", live=True,
+                              jobs=jobs, stall_after=args.stall_after)
     passed = sum(ok for _, ok, _ in rows)
     verdict = "LIVE RUN VERIFIED" if passed == len(rows) else "LIVE RUN FAILED"
     bundle = write_evidence(out, args.run, rows, checks, tests)

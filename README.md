@@ -158,14 +158,14 @@ src/crews.py        the three crews and the streaming tool-use loop they share
 src/memory.py       chromadb collection of past turns with a local embedding function
 src/orchestrator.py classify, clarify or dispatch, remember; yields events
 src/api.py          FastAPI app, POST /chat as server-sent events
-src/dispatch/       durable dispatch layer (see below)
+src/dispatch/       durable dispatch layer (see below); panel.py is the read-only status page
 fault_demo.py       runs the dispatch layer through every failure it handles
 tests/test_smoke.py smoke tests
 tests/test_dispatch.py  one test per dispatch guarantee, plus the full fault demo
 tests/support/claude    stand-in claude CLI used to test the live path without a login
-docs/sample-run/    a committed fault-demo run: report and full event log
+docs/sample-run/    a committed fault-demo run (report, full event log) and 10 consecutive cycles (cycles.md)
 docs/DEMO.md        step-by-step script for a live session with real Claude Code workers
-live_check.py       readiness checks for a live run, then an optional short or full live run
+live_check.py       readiness checks for a live run, then a quick, full or multi-cycle live run with an evidence bundle
 ```
 
 ## Durable dispatch
@@ -192,16 +192,23 @@ A service-request mission books a maintenance job end to end:
 ### How a mission moves
 
 ```
-enqueue ──► queued ──claim (atomic, token+1)──► leased ──steps──► awaiting_verification
-              ▲                                   │                      │
-              │   lease expired / worker died /   │                verifier reads the ERP
-              └──────── usage limit ──────────────┘                 │            │
-                                                                  pass          fail
-                                                                    │            │
-                                                              done + delivered   correction mission
-                                                                                 (other model family)
-                                                                                 └─► after 2 rounds: escalated
+enqueue ──► queued ──claim (atomic, token+1, lease registered at the ERP gate)──► leased ──steps──► submitted
+              ▲                                   │                                               │
+              │  lease expired / worker died /    │                         same transaction: QC mission queued
+              └── stuck / usage limit ────────────┘                                               │
+                  (3 failed deliveries: escalated)                     a checker claims it (checkers only, leased,
+                                                                       supervised; a hung checker is replaced)
+                                                                                 │                │
+                                                                               pass             fail
+                                                                                 │                │
+                                                                    done + delivered + Slack   correction mission
+                                                                                               (other model family)
+                                                                                               └─► after 2 rounds: escalated
 ```
+
+The dispatcher only supervises: it keeps the pool (workers and checkers) at
+size, kills dead, frozen and stuck processes, requeues their missions and
+revokes their tokens. It never runs a check itself, so no check can hold it up.
 
 ### The guarantees and where each one lives
 
@@ -209,8 +216,8 @@ enqueue ──► queued ──claim (atomic, token+1)──► leased ──ste
 |---|---|---|---|
 | Two workers take the same mission | Claim is one `BEGIN IMMEDIATE` transaction: select and mark leased together | `store.claim` | `test_claims_are_exclusive_under_concurrency` |
 | Worker hangs mid-task | Lease must be renewed every heartbeat; the dispatcher requeues expired leases | `worker.Heartbeat`, `dispatcher.supervise` | `test_expired_lease_is_requeued_and_the_old_token_stops_working` |
-| Hung worker wakes up and writes after reassignment | Fencing token: every claim raises it and registers it with the ERP; the ERP refuses lower tokens with 409 | `erp_service.guarded_write`, `/fences` | `test_erp_refuses_stale_tokens_and_replays_repeated_keys` |
-| Lease expired but nobody has reclaimed the job yet | Expiry alone ends the right to act: renew, checkpoint and submit all require an unexpired lease in the same statement, and on requeue the dispatcher registers the next token with the ERP at once, so the old token is refused before any new claim | `store.renew` / `save_checkpoint` / `submit`, `dispatcher.revoke` | `test_expired_lease_stops_the_holder_even_before_it_is_requeued`, `test_requeue_on_expiry_revokes_the_old_token_at_the_erp` |
+| Hung worker wakes up and writes after reassignment | Fencing token: every claim raises it and registers it with a lease at the ERP gate; the gate refuses lower tokens with 409 | `erp_service.guarded_write`, `/fences` | `test_erp_refuses_stale_tokens_and_replays_repeated_keys` |
+| Lease expired but nobody has reclaimed the job yet | The ERP gate checks the lease itself: a write needs the registered token AND an unexpired deadline on the gate's own clock, in the same transaction as the write. Workers renew at the gate with every heartbeat; an unregistered or revoked token cannot write (fail closed). The store applies the same rule to renewals, checkpoints and hand-ins. Revoking on requeue shuts the old holder out at once, but correctness does not depend on it | `erp_service.fence_refusal`, `/fences/renew`, `/fences/revoke`, `store.renew` | `test_gate_refuses_the_current_token_once_its_deadline_passes`, `test_gate_revocation_blocks_the_old_token_until_a_new_claim_registers`, `test_gate_refuses_a_write_with_no_registered_lease`, `test_expired_lease_stops_the_holder_even_before_it_is_requeued` |
 | Claim committed but the answer never reached the worker | The worker sends a request id with each claim and retries with the same id; a retry returns the mission it already holds instead of leasing a second one | `store.claim(request_id=...)`, `worker.main` | `test_a_repeated_claim_returns_the_mission_the_worker_already_holds` |
 | Worker crashes after a write, before recording it | Idempotency key per step; the ERP returns the stored response instead of acting again | `erp_service.guarded_write` | `test_crash_after_a_write_resumes_from_checkpoint_without_acting_twice` |
 | Work redone after reassignment | Step checkpoints, accepted only from the current token holder; resumed missions skip finished steps | `store.save_checkpoint`, `worker.run_mission` | same test |
@@ -220,12 +227,17 @@ enqueue ──► queued ──claim (atomic, token+1)──► leased ──ste
 | Usage limit | The whole family cools down (limits belong to the account) and the mission goes to another family | `worker.hit_usage_limit`, `store.limit_family`, `store.claim` | `test_a_family_on_cooldown_cannot_claim`, `test_claude_code_adapter_turns_a_limit_message_into_a_cooldown` |
 | CLI hangs without output | Each CLI runs in its own workspace; every output line counts as liveness; silence past `stall_seconds` kills it | `agents.run_cli` | `test_claude_code_adapter_kills_a_silent_cli` |
 | Dispatcher killed | All state is in the store; a new dispatcher adopts the running workers by pid and continues | `dispatcher.start` | fault demo |
+| A worker approves its own result | Submitting queues a QC mission that only checkers can claim (role `check`); workers claim only role `work` | `store.submit`, `store.claim(role=...)` | `test_submitting_queues_a_qc_mission_that_only_checkers_can_claim` |
+| The checker hangs or dies mid-check | Checkers run under the same heartbeat, lease, progress watchdog and bounded redelivery as workers; a hung checker is killed and another checker takes the check over, while every other job keeps flowing | `worker.run_check`, `dispatcher.supervise` | fault demo (JOB-108), `test_a_checker_that_lost_its_lease_cannot_record_a_verdict` |
+| Two checkers, or a late one, record a verdict | A verdict is recorded only if, inside its transaction, the mission is still awaiting verification and the checker still holds its lease; the verdict closes the QC missions for that result | `verifier._may_record` | `test_the_same_result_cannot_be_verified_twice`, `test_a_checker_that_lost_its_lease_cannot_record_a_verdict` |
+| No checker available | Results wait in the QC queue; nothing is approved by default, and other work continues | `store.claim` | `test_results_wait_in_the_qc_queue_when_no_checker_is_available` |
 | Model gets the result wrong | Verifier reads the ERP (work orders, reservations, invoices, notifications, prices) and never the worker's report | `verifier.findings_for` | `test_wrong_invoice_is_corrected_by_another_family_and_then_delivered` |
 | Correction also wrong | Correction goes to a different family each round; after `max_corrections` the job is escalated with its evidence | `verifier.verify` | `test_job_is_escalated_after_the_last_correction_round_fails` |
 | Only one family running | The correction stays in that family rather than waiting forever; each step is a fresh model session with the findings, and it is verified again | `verifier.verify` | `test_correction_stays_in_the_family_when_no_other_family_is_running` |
 | A mission that crashes every worker, or whose model always errors | Bounded redelivery: crashes, lease expiries and agent errors count as failed deliveries; after `max_failed_deliveries` (3) the job is escalated to a person instead of retried forever. Usage limits do not count | `store._count_failure` | `test_a_mission_that_keeps_failing_is_escalated_instead_of_retried_forever`, `test_usage_limit_releases_do_not_count_as_failures` |
 | Dispatcher dies while recording a verdict | Each verdict (status changes, delivery or correction, Slack message) commits in one transaction; a crash midway leaves the mission awaiting verification and it is verified again | `verifier.verify`, `store.tx` (nested calls join one transaction) | `test_crash_while_recording_a_pass_leaves_nothing_half_done`, `test_crash_while_routing_a_correction_leaves_nothing_half_done` |
-| Slack is down, or the process dies right after a verdict | Messages go to an outbox in the verdict's transaction and are sent afterwards with backoff; none is lost. Delivery is at least once: a crash between a post and recording it can repeat one message | `notify.flush`, `outbox` table | `test_slack_messages_survive_a_failed_post_and_are_sent_once` |
+| Slack is down, or the process dies right after a verdict | Messages go to an outbox in the verdict's transaction and are sent afterwards; a definite failure is retried with backoff, so none is lost | `notify.flush`, `outbox` table | `test_slack_messages_survive_a_failed_post_and_are_sent_once`, `test_a_definite_slack_error_is_retried_and_sent` |
+| A Slack post went out but the answer was lost | Never reposted blindly. Each post carries its outbox id as message metadata; after a visibility grace period the channel history is checked: found means sent, still missing after a few checks means held for a person. A webhook has no history, so an unknown webhook outcome is held. This keeps duplicates out without claiming exactly-once delivery | `notify._reconcile` | `test_a_post_whose_answer_was_lost_is_found_in_history_and_not_reposted`, `test_an_unconfirmed_post_is_held_for_review_not_reposted`, `test_webhook_ambiguous_outcome_is_held_because_it_cannot_be_checked` |
 
 The protection is layered on purpose. The claim transaction stops two workers
 claiming at once, but it cannot stop a worker that already holds a lease from
@@ -241,21 +253,23 @@ pip install -r requirements.txt
 python fault_demo.py
 ```
 
-About 15 seconds, no keys. It starts the ERP, queues seven jobs with a failure
-planted in six of them, kills the dispatcher with SIGKILL three seconds in and
-starts a new one, then re-reads the ERP and prints a pass/fail table. The full
+About 15 seconds, no keys. It starts the ERP, queues eight jobs with a failure
+planted in seven of them, kills the dispatcher with SIGKILL mid-run (at the
+first delivery) and starts a new one, then re-reads the ERP and prints a
+pass/fail table of 16 checks. The full
 event log and a report go to `data/runs/<timestamp>/`. A committed example is
 in [`docs/sample-run/`](docs/sample-run/report.md).
 
 | Job | Planted failure | What should happen |
 |---|---|---|
-| JOB-101 | worker stops renewing its lease, wakes later and writes | reassigned; the late write refused by fencing |
+| JOB-101 | worker stops renewing its lease, wakes later and writes | reassigned; the late write refused at the ERP gate (expired or revoked lease) |
 | JOB-102 | worker sends the notification, then exits before checkpointing | silent exit detected; resumed; notification not sent twice |
 | JOB-103 | model bills one labour hour too many | verifier rejects; corrected by another family; delivered |
 | JOB-104 | usage limit before starting | family cools down; another family finishes it |
 | JOB-105 | worker freezes completely while billing | killed and replaced; resumed from its checkpoints |
 | JOB-106 | model keeps getting the invoice wrong | two corrections fail; escalated to a person |
 | JOB-107 | task hangs while heartbeats and lease renewals carry on | progress watchdog kills it; resumed from its checkpoints |
+| JOB-108 | the checker verifying it hangs mid-check | the checker is killed; another checker gives the verdict; other work keeps flowing |
 
 Failures are injected so they happen on cue rather than by chance. Every one
 is logged as a `fault_injected` event with `injected: true`; the detection and
@@ -291,7 +305,8 @@ GPU. Optional settings:
 |---|---|
 | `CLAUDE_MODEL` | model for the workers, e.g. `sonnet`, without changing your own default |
 | `--stall-after` | seconds without progress before a heartbeating worker is killed (default 60 live, 8 scripted) |
-| `SLACK_WEBHOOK_URL` | send delivery and escalation messages to Slack; without it they are logged as `slack_dry_run` |
+| `SLACK_BOT_TOKEN`, `SLACK_CHANNEL` | post delivery and escalation messages with a Slack app (scopes `chat:write`, `channels:history`), with history reconciliation for unknown outcomes |
+| `SLACK_WEBHOOK_URL` | post through an incoming webhook instead (no reconciliation: unknown outcomes are held). With neither, messages are logged as `slack_dry_run` |
 
 With one family in the pool, usage-limit recovery means the family pauses and
 resumes after the cooldown, and corrections stay in the family (logged as
@@ -299,14 +314,18 @@ resumes after the cooldown, and corrections stay in the family (logged as
 family instead. `CodexAgent` (`codex exec`) and `OpenAIAgent` (chat
 completions, `OPENAI_API_KEY` and `OPENAI_MODEL`) implement the same interface.
 
-`python live_check.py` checks that a machine is ready for this (and `--run quick` does a short live run that ends with a pass/fail verdict). A walkthrough of a live session, step by step, is in
+`python live_check.py` checks that a machine is ready for this (Python, packages, the `claude` login, Slack if configured); `--run quick`, `--run full` or `--run cycles --cycles 10` then does a live run that ends with a pass/fail verdict and an evidence bundle (`data/runs/live-<time>.zip`: report, event log, both databases, test results, source revision, environment, reproduction steps).
+
+`python fault_demo.py --cycles 10` runs the same end-to-end cycle ten times in a row (a crash after an external action, a stuck worker with a healthy heartbeat, a checker hanging mid-check, a wrong result corrected, a dispatcher kill, Slack delivery) and reports how many passed consecutively; a committed run is in [`docs/sample-run/cycles.md`](docs/sample-run/cycles.md).
+
+`python -m src.dispatch.panel` serves a read-only status page on http://127.0.0.1:8030 that follows the newest run: workers and checkers with heartbeat and progress ages, what each holds, the work and QC queues, recoveries, Slack delivery states and escalations. What the store cannot know (model usage, cost, server health) is shown as unavailable. A walkthrough of a live session, step by step, is in
 [`docs/DEMO.md`](docs/DEMO.md).
 
 The dispatcher and workers can also run on their own:
 
 ```
-python -m src.erp_service                                   # mock ERP on :8001
-python -m src.dispatch.dispatcher --pool codex:2,openai:2   # spawns and supervises workers
+python -m src.erp_service                                             # mock ERP on :8001
+python -m src.dispatch.dispatcher --pool codex:2,openai:2,checker:2   # spawns and supervises workers and checkers
 ```
 
 ### Limits of this implementation
@@ -325,6 +344,12 @@ python -m src.dispatch.dispatcher --pool codex:2,openai:2   # spawns and supervi
   invoice arithmetic). A real one is only as good as the checks written for
   that business, and checks like these cannot tell whether a message to a
   customer was well worded.
-- A job escalated to a person stays escalated; there is no UI to resolve it.
+- A job escalated to a person stays escalated; the panel shows it, but there is
+  no screen to resolve it.
+- Ten cycles take minutes, not the days a production soak test needs; long-run
+  behaviour (memory, log growth, token refresh) is untested here.
+- Slack reconciliation depends on the history being visible to the app;
+  permissions or long delays can still leave a post held for review rather
+  than resolved, which is the intended, safe outcome.
 - The progress watchdog cannot tell a stuck step from a legitimately slow one
   that prints nothing; the threshold has to sit above the slowest silent step.

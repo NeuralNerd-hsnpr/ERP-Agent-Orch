@@ -21,7 +21,7 @@ source .venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements-dispatch.txt   # dispatch demo only, nothing to compile
 python live_check.py                     # checks Python, packages, the claude login and the port
-python live_check.py --run quick         # 3 jobs with real Claude Code workers, ends with LIVE RUN VERIFIED
+python live_check.py --run quick         # 4 jobs with real Claude Code workers, ends with LIVE RUN VERIFIED
 ```
 
 Each live run ends with an evidence bundle, `data/runs/live-<time>.zip`: the report, the full event log,
@@ -32,6 +32,16 @@ for example a `claude` CLI that is not logged in, or an `ANTHROPIC_API_KEY`
 that would be billed instead of your subscription.
 
 ## During the session
+
+### Status panel
+
+```
+python -m src.dispatch.panel        # http://127.0.0.1:8030, follows the newest run
+```
+
+Open it in a browser next to the terminal. It refreshes every 2 seconds:
+workers and checkers with heartbeat and progress ages, what each one holds,
+the jobs, the QC queue, Slack delivery states and recent recoveries.
 
 ### 0. Start the live run (leave it running in one terminal)
 
@@ -88,19 +98,19 @@ lease each step was done under.
 ### 4. Obsolete results are rejected (JOB-101)
 
 The worker stops renewing its lease, the lease expires, and the worker wakes
-later and tries to carry on. Two things stop it:
-
-- from the moment the lease expires, the store refuses its renewals,
-  checkpoints and hand-in, even if the supervisor has not requeued the job yet;
-- when the supervisor requeues the job it registers the next token with the
-  ERP straight away (`fence_revoked`), so the ERP refuses the old token
-  (`stale_write_rejected`, HTTP 409) before any other worker has claimed it.
+later and tries to carry on. The ERP's write gate stops it: a write needs the
+registered token and an unexpired lease deadline on the gate's own clock,
+checked in the same transaction as the write. So the late write is refused
+(`stale_write_rejected`, HTTP 409) even if nobody has claimed the job yet. The
+store applies the same rule to renewals, checkpoints and hand-ins, and the
+supervisor's `fence_revoked` shuts the old token out at once, though
+correctness does not depend on that call succeeding.
 
 The ERP holds one work order for JOB-101:
 
 ```
 sqlite3 data/erp.db "select root_id, count(*) from work_orders group by root_id"
-sqlite3 data/erp.db "select * from write_fences order by mission_id"
+sqlite3 data/erp.db "select mission_id, token, expires_at from write_fences order by mission_id"
 ```
 
 ### 5. No duplicate external actions after a crash (JOB-102)
@@ -114,7 +124,15 @@ sqlite3 data/erp.db "select root_id, count(*) from notifications group by root_i
 sqlite3 data/erp.db "select key, mission_id, status from idempotency where key like 'JOB-102:%'"
 ```
 
-### 6. Independent verification, rejection, correction, re-verification (JOB-103, JOB-106)
+### 6. Independent verification, rejection, correction, re-verification (JOB-103, JOB-106, JOB-108)
+
+Verification runs in separate checker processes (`checker-1`, `checker-2`),
+never in the dispatcher. Submitting a job queues a QC mission that only
+checkers can claim, so no worker approves its own result.
+
+- JOB-108: the checker verifying it hangs mid-check. Its heartbeat stays fresh
+  while its progress age climbs (watch it on the panel), it is killed, and the
+  other checker gives the verdict. Other jobs keep being verified meanwhile.
 
 The verifier never reads the worker's report. It rebuilds the expected invoice
 from the request and the ERP's prices and compares it with the ERP's records.

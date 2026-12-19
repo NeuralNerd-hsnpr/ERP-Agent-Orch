@@ -34,6 +34,8 @@ table, and writes the full event log and a report to data/runs/<timestamp>/.
 """
 
 import argparse
+import sqlite3
+import shutil
 import json
 import os
 import signal
@@ -92,7 +94,8 @@ FAULTS = [
 
 def start_erp(port: int) -> uvicorn.Server:
     server = uvicorn.Server(uvicorn.Config(erp_app, host="127.0.0.1", port=port, log_level="warning"))
-    threading.Thread(target=server.run, daemon=True).start()
+    server.thread = threading.Thread(target=server.run, daemon=True)  # type: ignore[attr-defined]
+    server.thread.start()  # type: ignore[attr-defined]
     deadline = time.time() + 10
     while not server.started:
         if time.time() > deadline:
@@ -306,7 +309,10 @@ def run(out: Path, port: int = 8011, pool: str = "claude_code:2,codex:2,openai:2
     restarted = False
     try:
         while time.time() - t0 < timeout:
-            if not restarted and time.time() - t0 > restart_after:
+            # Kill the dispatcher mid-run: at the first delivery (work is still in flight
+            # then) or after restart_after, whichever comes first.
+            first_delivery = store.con.execute("SELECT 1 FROM deliveries LIMIT 1").fetchone()
+            if not restarted and (time.time() - t0 > restart_after or first_delivery):
                 os.kill(dispatcher.pid, signal.SIGKILL)
                 dispatcher.wait()
                 store.event("dispatcher_killed", pid=dispatcher.pid, by="fault_demo")
@@ -319,7 +325,7 @@ def run(out: Path, port: int = 8011, pool: str = "claude_code:2,codex:2,openai:2
             woken = [e for e in events if e["type"] in ("stale_write_rejected", "lease_lost", "checkpoint_refused")
                      and e["worker_id"] in {h["worker_id"] for h in hung}]
             # Done when every job is settled and every hung worker has woken and been stopped.
-            if statuses <= {"done", "escalated"} and len(woken) >= len(hung):
+            if statuses <= {"done", "escalated"} and len(woken) >= len(hung) and restarted:
                 time.sleep(1)  # let the last delivery messages land
                 break
             time.sleep(0.3)
@@ -341,6 +347,11 @@ def run(out: Path, port: int = 8011, pool: str = "claude_code:2,codex:2,openai:2
             f.write(json.dumps(e) + "\n")
     write_report(out, rows, lines, store, seconds, selected, f"live ({pool})" if live else f"scripted ({pool})")
     erp_server.should_exit = True
+    erp_server.thread.join(timeout=10)  # free the port before the next run  # type: ignore[attr-defined]
+    if CONFIG.db_path.exists():  # keep the ERP's own records with the run
+        with sqlite3.connect(CONFIG.db_path) as con:
+            con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        shutil.copy2(CONFIG.db_path, out / "erp.db")
 
     if not quiet:
         print("\n".join(lines))
@@ -348,6 +359,46 @@ def run(out: Path, port: int = 8011, pool: str = "claude_code:2,codex:2,openai:2
         for name, ok, detail in rows:
             print(f"  {'PASS' if ok else 'FAIL'}  {name}\n        {detail}")
         print(f"\nlog and report: {out}")
+    return rows
+
+
+CYCLE_JOBS = ["JOB-102", "JOB-103", "JOB-107", "JOB-108"]
+
+
+def run_cycles(out: Path, cycles: int, port: int = 8011, pool: str = "claude_code:2,codex:2,openai:2",
+               live: bool = False, stall_after: float | None = None) -> list[tuple[str, bool, str]]:
+    """Run the same end-to-end cycle again and again on a fresh ERP and queue each time.
+
+    Every cycle includes: a worker killed right after an external action (the
+    action must not repeat), a worker stuck while its heartbeat stays healthy, a
+    checker that hangs mid-check (another checker must give the verdict), a
+    wrong result rejected, corrected and re-verified, the dispatcher killed and
+    restarted, and Slack delivery through the outbox. Each cycle keeps its own
+    report, event log and databases under out/cycle-NN/.
+    """
+    rows, streak, best = [], 0, 0
+    for n in range(1, cycles + 1):
+        started = time.time()
+        cycle_rows = run(out / f"cycle-{n:02d}", port=port, pool=pool, live=live, jobs=CYCLE_JOBS,
+                         stall_after=stall_after, quiet=True)
+        passed = sum(ok for _, ok, _ in cycle_rows)
+        ok = passed == len(cycle_rows)
+        streak = streak + 1 if ok else 0
+        best = max(best, streak)
+        failed = [name for name, good, _ in cycle_rows if not good]
+        detail = f"{passed}/{len(cycle_rows)} checks, {time.time() - started:.0f}s" + (f"; failed: {failed}" if failed else "")
+        rows.append((f"Cycle {n:02d}", ok, detail))
+        print(f"  cycle {n:02d}/{cycles}: {'PASS' if ok else 'FAIL'}  {detail}", flush=True)
+    consecutive = f"{best}/{cycles} consecutive cycles passed"
+    lines = ["| Cycle | Result | Detail |", "|---|---|---|"]
+    lines += [f"| {name} | {'PASS' if ok else 'FAIL'} | {detail} |" for name, ok, detail in rows]
+    (out / "report.md").write_text(
+        f"# {cycles} end-to-end cycles, {datetime.now():%Y-%m-%d %H:%M}\n\n"
+        f"Mode: {'live' if live else 'scripted'} ({pool}). Each cycle runs jobs {', '.join(CYCLE_JOBS)} with their "
+        "injected failures (crash after an external action, stuck worker with a healthy heartbeat, checker hanging "
+        "mid-check, wrong invoice) and a dispatcher kill. Per-cycle reports and event logs are in cycle-NN/.\n\n"
+        + "\n".join(lines) + f"\n\n**{consecutive}.**\n")
+    print(f"\n{consecutive}. Report: {out / 'report.md'}")
     return rows
 
 
@@ -362,6 +413,8 @@ def main() -> None:
                              f"(default {CONFIG.stalled_after_seconds:g} scripted, "
                              f"{CONFIG.live_stalled_after_seconds:g} live)")
     parser.add_argument("--port", type=int, default=8011)
+    parser.add_argument("--cycles", type=int, default=0,
+                        help=f"run N consecutive end-to-end cycles of {', '.join(CYCLE_JOBS)} instead of one run")
     args = parser.parse_args()
     jobs = [j.strip() for j in args.jobs.split(",")] if args.jobs else None
     unknown = set(jobs or []) - set(JOBS)
@@ -369,6 +422,9 @@ def main() -> None:
         parser.error(f"unknown jobs: {sorted(unknown)}")
     pool = args.pool or ("claude_code:2" if args.live else "claude_code:2,codex:2,openai:2")
     out = ROOT / "data" / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    if args.cycles:
+        rows = run_cycles(out, args.cycles, port=args.port, pool=pool, live=args.live, stall_after=args.stall_after)
+        sys.exit(0 if all(ok for _, ok, _ in rows) else 1)
     rows = run(out, port=args.port, pool=pool, live=args.live, jobs=jobs, stall_after=args.stall_after)
     sys.exit(0 if all(ok for _, ok, _ in rows) else 1)
 

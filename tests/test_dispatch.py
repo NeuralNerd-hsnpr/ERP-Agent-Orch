@@ -768,3 +768,47 @@ def test_webhook_ambiguous_outcome_is_held_because_it_cannot_be_checked(store, m
     notify_mod.flush(store, now=100)
     notify_mod.flush(store, now=100 + CONFIG.slack_visibility_grace_seconds + 1)
     assert store.outbox_pending()[0]["state"] == "held" and len(posts) == 1
+
+
+def test_live_check_reports_the_slack_mode(monkeypatch):
+    import live_check
+    for var in ("SLACK_BOT_TOKEN", "SLACK_CHANNEL", "SLACK_WEBHOOK_URL"):
+        monkeypatch.delenv(var, raising=False)
+    name, ok, detail, _ = live_check.slack_ready()
+    assert ok and "dry run" in detail
+
+    import httpx
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "xoxb-test")
+    monkeypatch.setenv("SLACK_CHANNEL", "C123")
+    answers = iter([{"ok": False, "error": "not_in_channel"}, {"ok": True, "messages": []}])
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: type("R", (), {"json": lambda self: next(answers)})())
+    name, ok, detail, fix = live_check.slack_ready()
+    assert not ok and detail == "not_in_channel" and "/invite" in fix
+    name, ok, detail, _ = live_check.slack_ready()
+    assert ok and "C123" in detail
+
+
+# ---- status panel -------------------------------------------------------------------------
+
+def test_panel_shows_live_state_and_marks_unknowns_unavailable(store, erp):
+    from fastapi.testclient import TestClient
+    from src.dispatch.panel import create_app, state
+    store.register_worker("c1", "codex", 1)
+    store.register_worker("checker-1", "checker", 2)
+    store.enqueue("service_request", REQUEST, mission_id="J1")
+    store.enqueue("service_request", REQUEST, mission_id="J2")
+    claim = store.claim("c1", "codex", 30)
+    assert run_mission(store, erp, agent("codex"), "c1", claim) == "submitted"
+    store.requeue("J2", reason="silent_exit_detected")
+    s = state(Path(store.path))
+    assert {w["id"]: w["role"] for w in s["workers"]} == {"c1": "worker", "checker-1": "checker"}
+    assert [(q["target"], q["status"]) for q in s["qc"]] == [("J1", "queued")]
+    assert {j["id"]: j["status"] for j in s["jobs"]} == {"J1": "awaiting_verification", "J2": "queued"}
+    assert s["cost"] == s["model_usage"] == "unavailable"
+    page = TestClient(create_app(Path(store.path))).get("/").text
+    assert "checker-1" in page and "QC queue" in page and "unavailable" in page
+
+
+def test_panel_without_a_run_says_so(tmp_path):
+    from src.dispatch.panel import render, state
+    assert "no run found" in render(state(tmp_path / "missing.db"))

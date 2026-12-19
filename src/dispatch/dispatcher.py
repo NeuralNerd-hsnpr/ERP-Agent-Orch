@@ -116,15 +116,15 @@ class Dispatcher:
             self.store.requeue(mission["id"], reason=reason, worker_id=worker["id"])
 
     def revoke(self, mission_id: str, token: int) -> None:
-        """Tell the ERP the expired token is dead before anyone reclaims the mission.
+        """Shut the old holder out at the ERP gate at once.
 
-        The next claim gets token + 1, so registering it now makes the ERP refuse
-        the old holder's writes immediately, not only after a new worker shows up.
+        Not what correctness depends on: the gate refuses the token anyway once its
+        own deadline passes, so a failed revoke only means waiting for that.
         """
         try:
-            self.erp.register_fence(mission_id, token + 1)
-            self.store.event("fence_revoked", mission_id, token=token, registered=token + 1)
-        except Exception as exc:  # the store already refuses the old token; the ERP is a second line
+            self.erp.revoke_fence(mission_id, token)
+            self.store.event("fence_revoked", mission_id, token=token)
+        except Exception as exc:
             self.store.event("fence_revoke_failed", mission_id, token=token, error=type(exc).__name__)
 
     def supervise(self) -> None:

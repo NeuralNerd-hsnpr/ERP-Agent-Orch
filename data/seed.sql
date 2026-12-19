@@ -55,7 +55,8 @@ CREATE TABLE notifications (
 -- token lower than the highest seen for that mission is refused.
 CREATE TABLE write_fences (
     mission_id TEXT PRIMARY KEY,
-    token      INTEGER NOT NULL
+    token      INTEGER NOT NULL,
+    expires_at REAL NOT NULL DEFAULT 0   -- lease deadline on the gate's own clock; 0 = revoked
 );
 
 CREATE TABLE idempotency (

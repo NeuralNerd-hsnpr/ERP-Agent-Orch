@@ -42,12 +42,20 @@ from src.dispatch.store import Claim, Store
 
 
 class Heartbeat(threading.Thread):
-    """Reports the worker alive and renews the current lease, on its own DB connection."""
+    """Reports the worker alive and renews the current lease, on its own DB connection.
 
-    def __init__(self, db_path: str, worker_id: str) -> None:
+    Once the worker has registered its lease at the ERP gate, each renewal also
+    renews it there. If the gate refuses (expired, revoked, replaced), the lease
+    is gone. If the gate cannot be reached, nothing is renewed there and the
+    gate's own deadline shuts this worker out: it fails closed.
+    """
+
+    def __init__(self, db_path: str, worker_id: str, erp_url: str | None = None) -> None:
         super().__init__(daemon=True)
         self.store = Store(db_path)
         self.worker_id = worker_id
+        self.erp = ErpClient.connect(erp_url) if erp_url else None
+        self.at_gate = False   # set once the current lease is registered at the ERP gate
         self.claim: Claim | None = None
         self.lost = threading.Event()
         self.renewing = True   # off for freeze_then_wake: alive, but the lease lapses
@@ -60,6 +68,7 @@ class Heartbeat(threading.Thread):
 
     def hold(self, claim: Claim | None) -> None:
         self.claim = claim
+        self.at_gate = False
         self.progress_at = time.time()
         self.lost.clear()
         self.renewing = True
@@ -72,6 +81,13 @@ class Heartbeat(threading.Thread):
                 if claim and self.renewing and not self.lost.is_set():
                     if not self.store.renew(claim.mission_id, self.worker_id, claim.token, CONFIG.lease_seconds):
                         self.lost.set()
+                    elif self.at_gate and self.erp is not None:
+                        try:
+                            self.erp.renew_fence(claim.mission_id, claim.token)
+                        except StaleFence:
+                            self.lost.set()
+                        except Exception:  # gate unreachable: its deadline will refuse our writes
+                            pass
             time.sleep(CONFIG.heartbeat_seconds)
 
 
@@ -95,6 +111,8 @@ def run_mission(store: Store, erp: ErpClient, agent: Agent, worker_id: str, clai
     except StaleFence:
         store.event("stale_write_rejected", mid, worker_id, step="register_fence", token=claim.token)
         return "stale"
+    if heartbeat:
+        heartbeat.at_gate = True
 
     context: dict = {}
     for step in steps_for(claim.kind):
@@ -169,7 +187,7 @@ def main() -> None:
     store.register_worker(args.id, args.family, os.getpid())
     agent = make_agent(args.family, args.live, workspace=Path(args.db).parent / "workspaces" / args.id)
     erp = ErpClient.connect(args.erp_url)
-    heartbeat = Heartbeat(args.db, args.id)
+    heartbeat = Heartbeat(args.db, args.id, args.erp_url)
     heartbeat.start()
     if hasattr(agent, "on_output"):
         agent.on_output = heartbeat.mark  # every line the CLI prints counts as progress

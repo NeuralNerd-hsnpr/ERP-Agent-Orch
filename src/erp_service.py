@@ -10,16 +10,26 @@ dispatched missions write (src/dispatch). Every write must carry three headers:
 - Fencing-Token: the token of the lease the worker holds on that mission
 - Idempotency-Key: one key per logical action, stable across retries
 
-The service, not the worker, enforces both guarantees. A token lower than the
-highest one already seen for that mission is refused with 409, so a worker that
-lost its lease (frozen, partitioned, reassigned) cannot write after the new
-owner has started. A key that was already used returns the stored response with
-Idempotent-Replay: true instead of acting twice, so a worker that crashed after
-the write but before recording it can safely repeat the step.
+The service, not the worker, enforces both guarantees, acting as the write
+gate in front of the records:
+
+- Leases at the gate. A worker registers its token with a lease (POST /fences)
+  right after its claim and renews it with every heartbeat (/fences/renew). A
+  write is accepted only if its token is the registered one AND the gate's
+  deadline has not passed, checked in the same transaction as the write and on
+  the gate's own clock. An expired lease is refused even if nobody has claimed
+  the mission since, which closes the window between expiry and reassignment.
+  It fails closed: no registration, no writes. When the dispatcher requeues an
+  expired mission it revokes the token (/fences/revoke) so the old holder is
+  shut out at once; if that call fails, the deadline still shuts it out.
+- Idempotency. A key that was already used returns the stored response with
+  Idempotent-Replay: true instead of acting twice, so a worker that crashed
+  after the write but before recording it can safely repeat the step.
 """
 
 import json
 import sqlite3
+import time
 from contextlib import asynccontextmanager
 from typing import Callable
 
@@ -65,14 +75,10 @@ def guarded_write(
     con.row_factory = sqlite3.Row
     try:
         con.execute("BEGIN IMMEDIATE")
-        high = con.execute("SELECT token FROM write_fences WHERE mission_id = ?", (mission_id,)).fetchone()
-        if high and token < high["token"]:
+        refusal = fence_refusal(con, mission_id, token)
+        if refusal:
             con.execute("ROLLBACK")
-            raise HTTPException(409, f"stale fencing token {token} for {mission_id}; current is {high['token']}")
-        con.execute(
-            "INSERT INTO write_fences VALUES (?, ?) ON CONFLICT(mission_id) DO UPDATE SET token = max(token, excluded.token)",
-            (mission_id, token),
-        )
+            raise HTTPException(409, refusal)
         stored = con.execute("SELECT response FROM idempotency WHERE key = ?", (key,)).fetchone()
         if stored:
             con.execute("COMMIT")
@@ -89,6 +95,39 @@ def guarded_write(
             con.execute("ROLLBACK")
         raise
     finally:
+        con.close()
+
+
+def fence_refusal(con: sqlite3.Connection, mission_id: str, token: int) -> str | None:
+    """Why this token may not write now, or None. Runs inside the write's transaction."""
+    row = con.execute("SELECT token, expires_at FROM write_fences WHERE mission_id = ?", (mission_id,)).fetchone()
+    if row is None:
+        return f"no lease registered for {mission_id}; writes need a registered lease"
+    if token < row["token"]:
+        return f"stale fencing token {token} for {mission_id}; current is {row['token']}"
+    if token > row["token"]:
+        return f"fencing token {token} for {mission_id} is not registered; register it first"
+    if time.time() >= row["expires_at"]:
+        return f"lease for {mission_id} token {token} expired at the gate"
+    return None
+
+
+def fence_change(mission_id: str, token: int, change: Callable[[sqlite3.Connection, sqlite3.Row | None], str | None]) -> dict:
+    """Run one change to a mission's gate lease in an IMMEDIATE transaction; 409 if it refuses."""
+    con = sqlite3.connect(CONFIG.db_path, timeout=30, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT token, expires_at FROM write_fences WHERE mission_id = ?", (mission_id,)).fetchone()
+        refusal = change(con, row)
+        if refusal:
+            con.execute("ROLLBACK")
+            raise HTTPException(409, refusal)
+        con.execute("COMMIT")
+        return {"mission_id": mission_id, "token": token}
+    finally:
+        if con.in_transaction:
+            con.execute("ROLLBACK")
         con.close()
 
 
@@ -194,18 +233,60 @@ Headers = dict(
 )
 
 
+class LeaseIn(BaseModel):
+    lease_seconds: float = CONFIG.lease_seconds
+
+
 @app.post("/fences")
 def register_fence(
-    response: Response, mission_id: str = Headers["mission_id"], fencing_token: int = Headers["fencing_token"]
+    body: LeaseIn, mission_id: str = Headers["mission_id"], fencing_token: int = Headers["fencing_token"]
 ) -> dict:
     """Called by a worker right after it claims a mission, before its first write.
 
-    Raising the mission's token here, rather than at the new owner's first
-    write, means the previous owner is shut out from the moment of the claim.
+    Registering the new token here, rather than at the new owner's first write,
+    shuts the previous owner out from the moment of the claim. A token lower
+    than the current one (an old or revoked lease) cannot register.
     """
-    return guarded_write(
-        mission_id, fencing_token, f"fence:{mission_id}:{fencing_token}", response, lambda con: {"token": fencing_token}
-    )
+    def change(con: sqlite3.Connection, row: sqlite3.Row | None) -> str | None:
+        if row is not None and fencing_token < row["token"]:
+            return f"stale fencing token {fencing_token} for {mission_id}; current is {row['token']}"
+        if row is not None and fencing_token == row["token"] and row["expires_at"] == 0:
+            return f"fencing token {fencing_token} for {mission_id} was revoked"
+        con.execute(
+            "INSERT INTO write_fences VALUES (?, ?, ?) ON CONFLICT(mission_id) DO UPDATE SET"
+            " token = excluded.token, expires_at = excluded.expires_at",
+            (mission_id, fencing_token, time.time() + body.lease_seconds),
+        )
+        return None
+    return fence_change(mission_id, fencing_token, change)
+
+
+@app.post("/fences/renew")
+def renew_fence(
+    body: LeaseIn, mission_id: str = Headers["mission_id"], fencing_token: int = Headers["fencing_token"]
+) -> dict:
+    """Extend the current lease. An expired or replaced lease cannot be revived."""
+    def change(con: sqlite3.Connection, row: sqlite3.Row | None) -> str | None:
+        refusal = fence_refusal(con, mission_id, fencing_token)
+        if refusal:
+            return refusal
+        con.execute("UPDATE write_fences SET expires_at = ? WHERE mission_id = ?",
+                    (time.time() + body.lease_seconds, mission_id))
+        return None
+    return fence_change(mission_id, fencing_token, change)
+
+
+@app.post("/fences/revoke")
+def revoke_fence(mission_id: str = Headers["mission_id"], fencing_token: int = Headers["fencing_token"]) -> dict:
+    """The dispatcher took the mission back: no write until a newer token registers."""
+    def change(con: sqlite3.Connection, row: sqlite3.Row | None) -> str | None:
+        con.execute(
+            "INSERT INTO write_fences VALUES (?, ?, 0) ON CONFLICT(mission_id) DO UPDATE SET"
+            " token = max(token, excluded.token), expires_at = 0",
+            (mission_id, fencing_token),
+        )
+        return None
+    return fence_change(mission_id, fencing_token, change)
 
 
 @app.post("/work_orders")

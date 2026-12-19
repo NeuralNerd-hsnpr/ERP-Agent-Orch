@@ -572,3 +572,51 @@ def test_evidence_bundle_holds_what_a_reviewer_needs(tmp_path):
     assert "FAIL  Final delivery" in (out / "checks.txt").read_text()
     assert "commit: " in (out / "revision.txt").read_text()
     assert "--run quick" in (out / "REPRODUCE.md").read_text()
+
+
+# ---- the ERP write gate checks the lease deadline itself -------------------------------
+
+BODY = {"root_id": "J1", "customer": "Customer Two", "message": "booked"}
+
+
+def test_gate_refuses_a_write_with_no_registered_lease(erp):
+    """Fail closed: a token the gate never registered cannot write."""
+    with pytest.raises(StaleFence, match="no lease"):
+        erp.write("/notifications", "J1", 1, "J1:notify_customer", BODY)
+    assert erp.get("/notifications", root_id="J1") == []
+
+
+def test_gate_refuses_the_current_token_once_its_deadline_passes(erp):
+    """Closes the race: expired at the gate means refused, even before anyone reclaims."""
+    erp.register_fence("J1", 1, lease_seconds=0.2)
+    time.sleep(0.3)
+    with pytest.raises(StaleFence, match="expired"):
+        erp.write("/notifications", "J1", 1, "J1:notify_customer", BODY)
+    with pytest.raises(StaleFence, match="expired"):
+        erp.renew_fence("J1", 1, lease_seconds=5)  # an expired lease cannot be revived
+    assert erp.get("/notifications", root_id="J1") == []
+
+
+def test_gate_renewal_keeps_the_lease_alive(erp):
+    erp.register_fence("J1", 1, lease_seconds=0.3)
+    for _ in range(3):
+        time.sleep(0.15)
+        erp.renew_fence("J1", 1, lease_seconds=0.3)
+    assert not erp.write("/notifications", "J1", 1, "J1:notify_customer", BODY).replayed
+
+
+def test_gate_revocation_blocks_the_old_token_until_a_new_claim_registers(erp):
+    erp.register_fence("J1", 1, lease_seconds=30)
+    erp.revoke_fence("J1", 1)
+    with pytest.raises(StaleFence):
+        erp.write("/notifications", "J1", 1, "J1:notify_customer", BODY)
+    with pytest.raises(StaleFence):
+        erp.register_fence("J1", 1, lease_seconds=30)  # the revoked token cannot come back
+    erp.register_fence("J1", 2, lease_seconds=30)
+    assert not erp.write("/notifications", "J1", 2, "J1:notify_customer", BODY).replayed
+
+
+def test_gate_refuses_a_higher_token_that_was_never_registered(erp):
+    erp.register_fence("J1", 1, lease_seconds=30)
+    with pytest.raises(StaleFence, match="not registered"):
+        erp.write("/notifications", "J1", 2, "J1:notify_customer", BODY)

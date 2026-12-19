@@ -10,7 +10,7 @@ import httpx
 
 
 class StaleFence(Exception):
-    """The ERP refused a write because a newer lease holder exists."""
+    """The ERP refused a write: the lease is stale, expired, revoked or was never registered."""
 
 
 @dataclass
@@ -40,5 +40,20 @@ class ErpClient:
         response.raise_for_status()
         return WriteResult(response.json(), response.headers.get("Idempotent-Replay") == "true")
 
-    def register_fence(self, mission_id: str, token: int) -> None:
-        self.write("/fences", mission_id, token, f"fence:{mission_id}:{token}")
+    def _fence(self, path: str, mission_id: str, token: int, body: dict | None = None) -> None:
+        response = self.http.post(path, json=body or {}, headers={"Mission-Id": mission_id, "Fencing-Token": str(token)})
+        if response.status_code == 409:
+            raise StaleFence(response.json().get("detail", "lease refused"))
+        response.raise_for_status()
+
+    def register_fence(self, mission_id: str, token: int, lease_seconds: float | None = None) -> None:
+        """Register a freshly claimed token with its lease at the gate."""
+        from src.config import CONFIG
+        self._fence("/fences", mission_id, token, {"lease_seconds": lease_seconds or CONFIG.lease_seconds})
+
+    def renew_fence(self, mission_id: str, token: int, lease_seconds: float | None = None) -> None:
+        from src.config import CONFIG
+        self._fence("/fences/renew", mission_id, token, {"lease_seconds": lease_seconds or CONFIG.lease_seconds})
+
+    def revoke_fence(self, mission_id: str, token: int) -> None:
+        self._fence("/fences/revoke", mission_id, token)

@@ -37,6 +37,23 @@ def require(condition: bool, message: str) -> None:
         raise AgentError(f"agent output rejected: {message}")
 
 
+def invoice_plan(plan: dict) -> dict:
+    """The invoice a model returned, as {lines, amount}.
+
+    Real models sometimes wrap the object one level deep ({"invoice": {...}}).
+    That is unwrapped; anything else without lines and amount is rejected, and
+    the error names the keys that came back so the log shows what went wrong.
+    """
+    if "lines" not in plan and len(plan) == 1:
+        (inner,) = plan.values()
+        if isinstance(inner, dict):
+            plan = inner
+    lines, amount = plan.get("lines"), plan.get("amount")
+    require(isinstance(lines, list) and bool(lines) and isinstance(amount, (int, float)),
+            f"invoice needs lines and amount; got keys {sorted(plan)}")
+    return {"lines": lines, "amount": amount}
+
+
 def add_labour_hour(plan: dict, rate: float) -> dict:
     """Injected bad_output: bill one labour hour too many, whatever the model returned.
 
@@ -85,10 +102,9 @@ def run_step(step: str, claim: Claim, context: dict, agent: Agent, erp: ErpClien
         return {**result.body, "replayed": result.replayed}
 
     if step in ("bill_customer", "reissue_invoice"):
-        plan = agent.plan(step, mission, context, claim.findings, broken)
+        plan = invoice_plan(agent.plan(step, mission, context, claim.findings, broken))
         if broken:
             plan = add_labour_hour(plan, context.get("check_stock", {}).get("labour_rate", CONFIG.labour_rate))
-        require(isinstance(plan.get("amount"), (int, float)) and plan.get("lines"), "invoice needs lines and amount")
         result = erp.write("/invoices", mid, token, key, {
             "root_id": root, "customer": mission["customer"], "due_date": mission["scheduled_for"],
             "lines": plan["lines"], "amount": plan["amount"],

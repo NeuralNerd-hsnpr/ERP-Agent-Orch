@@ -528,3 +528,28 @@ def test_live_check_preflight_reports_a_missing_cli_and_an_api_key(monkeypatch, 
     failed = {name: fix for name, ok, _, fix in live_check.preflight(port=8016) if not ok}
     assert "claude CLI on PATH" in failed and "log in" in failed["claude CLI on PATH"]
     assert "ANTHROPIC_API_KEY not set" in failed
+
+
+# ---- invoice output from a real model ----------------------------------------------
+
+def test_reissue_contract_spells_out_the_invoice_shape():
+    from src.dispatch.agents import STEP_CONTRACTS
+    contract = STEP_CONTRACTS["reissue_invoice"]
+    assert '"lines"' in contract and '"amount"' in contract and "findings" in contract
+
+
+@pytest.mark.parametrize("plan", [
+    {"invoice": {"lines": [{"description": "Labour", "amount": 85.0}], "amount": 85.0}},
+    {"corrected_invoice": {"lines": [{"description": "Labour", "amount": 85.0}], "amount": 85.0}},
+    {"lines": [{"description": "Labour", "amount": 85.0}], "amount": 85.0},
+])
+def test_an_invoice_wrapped_one_level_deep_is_accepted(plan):
+    from src.dispatch.missions import invoice_plan
+    assert invoice_plan(plan) == {"lines": [{"description": "Labour", "amount": 85.0}], "amount": 85.0}
+
+
+def test_a_rejected_invoice_names_the_keys_the_model_returned():
+    from src.dispatch.agents import AgentError
+    from src.dispatch.missions import invoice_plan
+    with pytest.raises(AgentError, match=r"got keys \['note', 'total'\]"):
+        invoice_plan({"total": 85.0, "note": "corrected"})

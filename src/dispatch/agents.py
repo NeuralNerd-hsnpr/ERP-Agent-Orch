@@ -49,7 +49,10 @@ STEP_CONTRACTS = {
     "reserve_parts": '{"lines": [{"item_id": str, "location": str, "qty": int}]} using the locations found in check_stock',
     "bill_customer": '{"lines": [{"description": str, "amount": number}], "amount": number} where amount is the sum of '
                      'qty x unit_price for every part plus labour_hours x labour_rate',
-    "reissue_invoice": 'the same shape as bill_customer, correcting the problems listed in findings',
+    "reissue_invoice": '{"lines": [{"description": str, "amount": number}], "amount": number}, with "lines" and '
+                       '"amount" at the top level, where amount is the sum of qty x unit_price for every part plus '
+                       'labour_hours x labour_rate. This replaces an invoice the verifier rejected: fix every '
+                       'problem listed in findings',
     "notify_customer": '{"message": str} one or two sentences confirming the visit date and team',
 }
 

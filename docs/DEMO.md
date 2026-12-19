@@ -18,7 +18,8 @@ by the real CLI.
 git clone https://github.com/NeuralNerd-hsnpr/ERP-Agent-Orch.git && cd ERP-Agent-Orch
 python3 -m venv .venv                    # Python 3.11 or newer
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install --upgrade pip
+pip install -r requirements-dispatch.txt   # dispatch demo only, nothing to compile
 python live_check.py                     # checks Python, packages, the claude login and the port
 python live_check.py --run quick         # 3 jobs with real Claude Code workers, ends with LIVE RUN VERIFIED
 ```

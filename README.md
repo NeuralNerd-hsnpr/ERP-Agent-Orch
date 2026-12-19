@@ -282,7 +282,7 @@ progress for the watchdog. The same failures are injected as in the scripted
 run; the work orders, reservations, invoices and customer messages are
 planned by the real model, and the verifier checks them against the ERP.
 
-Requirements: the `claude` CLI installed and logged in (a Claude subscription
+Install with `pip install -r requirements-dispatch.txt` (fastapi, uvicorn and httpx, nothing to compile; `requirements.txt` adds the chat orchestrator's packages). Requirements: the `claude` CLI installed and logged in (a Claude subscription
 is enough; make sure `ANTHROPIC_API_KEY` is unset if you want the
 subscription used), Python 3.11, and Linux or macOS (on Windows, use WSL). No
 GPU. Optional settings:

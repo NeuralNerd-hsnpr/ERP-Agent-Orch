@@ -38,7 +38,7 @@ def preflight(port: int = 8011) -> list[tuple[str, bool, str, str]]:
                       "install Python 3.11+ and create the venv with it"))
     missing = [m for m in ("fastapi", "uvicorn", "httpx") if importlib.util.find_spec(m) is None]
     rows.append(check("Python packages installed", not missing, "ok" if not missing else f"missing {missing}",
-                      "pip install -r requirements.txt"))
+                      "pip install -r requirements-dispatch.txt"))
     rows.append(check("Linux or macOS", platform.system() in ("Linux", "Darwin"), platform.system(),
                       "on Windows, run inside WSL"))
     claude = shutil.which("claude")

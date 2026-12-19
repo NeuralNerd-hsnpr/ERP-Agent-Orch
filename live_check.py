@@ -4,6 +4,10 @@
     python live_check.py --run quick     # checks, then 3 jobs with real Claude Code workers, ~3-5 min
     python live_check.py --run full      # checks, then all 7 jobs (the full recording), ~8-12 min
 
+Every run also writes an evidence bundle next to its report and zips it:
+the source revision, the environment, the automated test results, the pass/fail
+checks, the full event log and how to reproduce the run.
+
 A live run uses your Claude subscription through the logged-in `claude` CLI.
 No API key, GPU or other service is needed. Every failure in the run is
 injected on purpose and logged as such; the work itself is done by Claude.
@@ -18,6 +22,7 @@ import os
 import platform
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 from datetime import datetime
@@ -82,6 +87,77 @@ def claude_answers(claude: str) -> tuple[str, bool, str, str]:
                  "run `claude`, then /login, and try again")
 
 
+def git(*args: str) -> str:
+    out = subprocess.run(["git", *args], capture_output=True, text=True, cwd=ROOT)
+    return out.stdout.strip() if out.returncode == 0 else "unavailable"
+
+
+def run_tests() -> str:
+    """The automated suite, as text. Recorded in the bundle whatever the result."""
+    out = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_dispatch.py"],
+                         capture_output=True, text=True, cwd=ROOT, timeout=900)
+    return f"$ python -m pytest -q tests/test_dispatch.py\n{out.stdout}{out.stderr}exit code {out.returncode}\n"
+
+
+def write_evidence(out: Path, mode: str, rows: list[tuple[str, bool, str]],
+                   preflight_rows: list[tuple[str, bool, str, str]], tests: str) -> Path:
+    """Everything a reviewer needs to check the run, in the run folder and as one zip."""
+    passed = sum(ok for _, ok, _ in rows)
+    claude = shutil.which("claude")
+    version = subprocess.run([claude, "--version"], capture_output=True, text=True).stdout.strip() if claude else "none"
+    dirty = git("status", "--porcelain")
+    (out / "revision.txt").write_text(
+        f"commit: {git('rev-parse', 'HEAD')}\nbranch: {git('rev-parse', '--abbrev-ref', 'HEAD')}\n"
+        f"remote: {git('remote', 'get-url', 'origin')}\n"
+        f"local changes: {'none' if not dirty else chr(10) + dirty}\n")
+    (out / "environment.txt").write_text(
+        f"run started: {out.name}\npython: {platform.python_version()}\nos: {platform.platform()}\n"
+        f"claude cli: {version}\nCLAUDE_MODEL: {os.environ.get('CLAUDE_MODEL', 'default')}\n\npreflight:\n"
+        + "".join(f"  {'PASS' if ok else 'FAIL'}  {name}: {detail}\n" for name, ok, detail, _ in preflight_rows))
+    (out / "tests.txt").write_text(tests)
+    (out / "checks.txt").write_text(
+        "".join(f"{'PASS' if ok else 'FAIL'}  {name}\n      {detail}\n" for name, ok, detail in rows)
+        + f"\n{passed}/{len(rows)} checks passed\n")
+    (out / "REPRODUCE.md").write_text(f"""# Reproducing this run
+
+Source: commit in revision.txt (git checkout <commit>).
+
+```
+python3 -m venv .venv && source .venv/bin/activate     # Python 3.11 or newer
+pip install -r requirements-dispatch.txt
+python live_check.py                                     # readiness checks
+python live_check.py --run {mode}                        # the same run, with a logged-in Claude Code CLI
+python -m pytest -q tests/test_dispatch.py               # the automated tests
+```
+
+Files in this bundle:
+
+- report.md: the pass/fail table, final job states and the timeline
+- events.jsonl: every event of the run, one JSON object per line
+- checks.txt, tests.txt: the run's checks and the automated test results
+- revision.txt, environment.txt: source revision, machine and CLI versions
+- dispatch.db: the dispatcher's database after the run (SQLite)
+- erp.db: the mock ERP's own records (work orders, reservations, invoices,
+  notifications, idempotency keys, write fences), which the checks re-read
+
+Failures in this run are injected on purpose and logged as fault_injected
+with injected=true; detection and recovery after them are the normal code
+paths. This is a demonstration sample: SQLite, one host, a mock ERP.
+""")
+    # Fold each database's write-ahead log into the file and copy the ERP's own
+    # records in, so the bundle holds two self-contained SQLite files.
+    for db in (out / "dispatch.db", ROOT / "data" / "erp.db"):
+        if db.exists():
+            with sqlite3.connect(db) as con:
+                con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    erp_db = ROOT / "data" / "erp.db"
+    if erp_db.exists():
+        shutil.copy2(erp_db, out / "erp.db")
+    for leftover in out.glob("*.db-*"):
+        leftover.unlink()
+    return Path(shutil.make_archive(str(out), "zip", root_dir=out.parent, base_dir=out.name))
+
+
 def print_rows(rows: list[tuple[str, bool, str, str]]) -> bool:
     for name, ok, detail, fix in rows:
         print(f"  {'PASS' if ok else 'FAIL'}  {name}: {detail}" + ("" if ok else f"\n        fix: {fix}"))
@@ -94,11 +170,13 @@ def main() -> int:
     parser.add_argument("--stall-after", type=float, default=30.0,
                         help="seconds without progress before a stuck worker is killed (default 30)")
     parser.add_argument("--port", type=int, default=8011)
+    parser.add_argument("--skip-tests", action="store_true", help="do not run the automated tests for the bundle")
     args = parser.parse_args()
     (ROOT / "data").mkdir(exist_ok=True)
 
     print("Preflight")
-    if not print_rows(preflight(args.port)):
+    checks = preflight(args.port)
+    if not print_rows(checks):
         print("\nNot ready: fix the FAIL lines above and run again.")
         return 1
     if not args.run:
@@ -108,6 +186,13 @@ def main() -> int:
     sys.path.insert(0, str(ROOT))
     import fault_demo
 
+    if args.skip_tests:
+        tests = "not run (--skip-tests)\n"
+    else:
+        print("\nAutomated tests (about a minute) ...")
+        tests = run_tests()
+        print("  " + tests.strip().splitlines()[-2])
+
     jobs = QUICK_JOBS if args.run == "quick" else None
     out = ROOT / "data" / "runs" / f"live-{datetime.now():%Y%m%d-%H%M%S}"
     print(f"\nLive run ({args.run}): Claude Code workers, model "
@@ -116,7 +201,9 @@ def main() -> int:
                           jobs=jobs, stall_after=args.stall_after)
     passed = sum(ok for _, ok, _ in rows)
     verdict = "LIVE RUN VERIFIED" if passed == len(rows) else "LIVE RUN FAILED"
+    bundle = write_evidence(out, args.run, rows, checks, tests)
     print(f"\n{verdict}: {passed}/{len(rows)} checks. Report: {out / 'report.md'}")
+    print(f"Evidence bundle for reviewers: {bundle}")
     return 0 if passed == len(rows) else 1
 
 

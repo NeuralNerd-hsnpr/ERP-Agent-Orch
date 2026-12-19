@@ -24,6 +24,9 @@ python live_check.py                     # checks Python, packages, the claude l
 python live_check.py --run quick         # 3 jobs with real Claude Code workers, ends with LIVE RUN VERIFIED
 ```
 
+Each live run ends with an evidence bundle, `data/runs/live-<time>.zip`: the report, the full event log,
+both databases, the automated test results, the source revision, the environment and reproduction steps.
+
 `live_check.py` stops with a FAIL line and the fix if anything is missing,
 for example a `claude` CLI that is not logged in, or an `ANTHROPIC_API_KEY`
 that would be billed instead of your subscription.

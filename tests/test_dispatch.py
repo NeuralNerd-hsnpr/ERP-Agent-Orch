@@ -6,6 +6,7 @@ end-to-end run).
 """
 
 import json
+from pathlib import Path
 import threading
 import time
 
@@ -553,3 +554,21 @@ def test_a_rejected_invoice_names_the_keys_the_model_returned():
     from src.dispatch.missions import invoice_plan
     with pytest.raises(AgentError, match=r"got keys \['note', 'total'\]"):
         invoice_plan({"total": 85.0, "note": "corrected"})
+
+
+def test_evidence_bundle_holds_what_a_reviewer_needs(tmp_path):
+    import zipfile
+    import live_check
+    out = tmp_path / "live-20261220-120000"
+    out.mkdir()
+    (out / "report.md").write_text("report")
+    (out / "events.jsonl").write_text("{}\n")
+    rows = [("Silent exit detected", True, "ok"), ("Final delivery", False, "missing JOB-103")]
+    bundle = live_check.write_evidence(out, "quick", rows, [("claude CLI on PATH", True, "/x", "")], "3 passed\n")
+    names = {Path(n).name for n in zipfile.ZipFile(bundle).namelist()}
+    assert {"report.md", "events.jsonl", "revision.txt", "environment.txt", "tests.txt", "checks.txt",
+            "REPRODUCE.md"} <= names
+    assert "1/2 checks passed" in (out / "checks.txt").read_text()
+    assert "FAIL  Final delivery" in (out / "checks.txt").read_text()
+    assert "commit: " in (out / "revision.txt").read_text()
+    assert "--run quick" in (out / "REPRODUCE.md").read_text()

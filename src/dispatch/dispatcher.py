@@ -1,6 +1,6 @@
-"""The dispatcher: keeps the worker pool full, supervises it, and verifies results.
+"""The dispatcher: keeps the worker pool full and supervises it. Nothing else.
 
-    python -m src.dispatch.dispatcher --pool claude_code:2,codex:2,openai:2 --erp-url http://127.0.0.1:8011
+    python -m src.dispatch.dispatcher --pool claude_code:2,codex:2,openai:2,checker:2 --erp-url http://127.0.0.1:8011
 
 Assignment is pull-based: idle workers claim the oldest mission they are
 allowed to take, so the dispatcher never pushes work to a worker that might
@@ -15,12 +15,16 @@ already be dead. Its job is everything around that:
 - Frozen worker: process alive, no heartbeat for frozen_after_seconds. It is
   killed, and its mission requeued.
 - Expired lease: a worker that is alive and reporting in, but stopped renewing
-  its lease (a hung task, a stuck model call). The mission is requeued; the
-  fencing token keeps the old worker from writing if it wakes up.
+  its lease (a hung task, a stuck model call). The mission is requeued and the
+  token revoked at the ERP gate; the gate's own deadline refuses the old token
+  anyway, even if the revoke call fails.
 - Usage limits are handled by the worker itself (it releases the mission and
   cools down); the supervisor leaves a limited worker alone.
 - Pool: any family below its target size gets a new worker.
-- Verification: every submitted mission goes through src/dispatch/verifier.py.
+- Verification is not done here. Checkers are just another family in the pool
+  (checker:N): they claim QC missions and run src/dispatch/verifier.py, and the
+  same rules above apply to them. A frozen checker is replaced like any frozen
+  worker, so a check can never hold up supervision, recovery or other workers.
 
 All of this state is in the store, not in this process. Kill the dispatcher
 and start it again and it adopts the workers that are still running (it checks
@@ -39,7 +43,6 @@ from src.config import CONFIG, ROOT
 from src.dispatch.erp_client import ErpClient
 from src.dispatch.notify import flush
 from src.dispatch.store import Store
-from src.dispatch.verifier import verify
 
 
 def pid_alive(pid: int) -> bool:
@@ -160,13 +163,10 @@ class Dispatcher:
             for _ in range(target - counts[family]):
                 self.spawn(family)
 
-    def verify_submitted(self) -> None:
-        for mission in self.store.missions("awaiting_verification"):
-            verify(self.store, self.erp, mission["id"])
-
     def tick(self) -> None:
+        # Supervision only. Verification runs in checker processes (see verifier.py),
+        # so a slow or frozen check can never hold up supervision or recovery.
         self.supervise()
-        self.verify_submitted()
         flush(self.store)
 
     def run(self, seconds: float | None = None) -> None:
@@ -184,7 +184,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", default=str(CONFIG.dispatch_db_path))
     parser.add_argument("--erp-url", default=CONFIG.erp_url)
-    parser.add_argument("--pool", default="claude_code:2,codex:2,openai:2")
+    parser.add_argument("--pool", default="claude_code:2,codex:2,openai:2,checker:2")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--seconds", type=float, default=None)
     parser.add_argument("--stall-after", type=float, default=None,

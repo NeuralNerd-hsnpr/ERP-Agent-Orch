@@ -620,3 +620,54 @@ def test_gate_refuses_a_higher_token_that_was_never_registered(erp):
     erp.register_fence("J1", 1, lease_seconds=30)
     with pytest.raises(StaleFence, match="not registered"):
         erp.write("/notifications", "J1", 2, "J1:notify_customer", BODY)
+
+
+# ---- verification in checker processes --------------------------------------------------
+
+def _submitted(store, erp, worker="c1", family="codex"):
+    store.register_worker(worker, family, 1)
+    store.enqueue("service_request", REQUEST, mission_id="J1")
+    claim = store.claim(worker, family, 30)
+    assert run_mission(store, erp, agent(family), worker, claim) == "submitted"
+
+
+def test_submitting_queues_a_qc_mission_that_only_checkers_can_claim(store, erp):
+    _submitted(store, erp)
+    assert store.claim("c2", "openai", 30) is None, "a worker picked up a QC mission"
+    qc = store.claim("q1", "checker", 30, role="check")
+    assert qc.kind == "verify" and qc.payload["target"] == "J1"
+    assert store.claim("q2", "checker", 30, role="check") is None
+
+
+def test_results_wait_in_the_qc_queue_when_no_checker_is_available(store, erp):
+    """No automatic approval: without a checker nothing is verified, and other work is unaffected."""
+    from src.dispatch.dispatcher import Dispatcher
+    _submitted(store, erp)
+    store.enqueue("service_request", REQUEST, mission_id="J2")
+    d = Dispatcher.__new__(Dispatcher)  # supervision only; no pool to spawn
+    d.store, d.erp, d.pool, d.children, d.stalled_after = store, erp, {}, {}, 8
+    d.tick()
+    assert store.mission("J1")["status"] == "awaiting_verification"
+    assert store.claim("c1", "codex", 30).mission_id == "J2"
+
+
+def test_a_checker_that_lost_its_lease_cannot_record_a_verdict(store, erp):
+    from src.dispatch.worker import run_check
+    _submitted(store, erp)
+    qc = store.claim("q1", "checker", lease_seconds=0.05, role="check")
+    time.sleep(0.1)  # q1's lease ran out while it was checking
+    assert run_check(store, erp, "q1", qc) == "refused"
+    assert store.mission("J1")["status"] == "awaiting_verification"
+    store.requeue(qc.mission_id, reason="lease_expired")
+    backup = store.claim("q2", "checker", 30, role="check")
+    assert run_check(store, erp, "q2", backup) == "done"
+    passed = [e for e in store.events() if e["type"] == "verification_passed"]
+    assert len(passed) == 1 and passed[0]["data"]["checker"] == "q2"
+
+
+def test_the_same_result_cannot_be_verified_twice(store, erp):
+    _submitted(store, erp)
+    assert verify(store, erp, "J1") == "done"
+    assert verify(store, erp, "J1") == "refused"
+    assert [r["root_id"] for r in store.con.execute("SELECT root_id FROM deliveries")] == ["J1"]
+    assert store.claim("q1", "checker", 30, role="check") is None, "the QC mission was not closed by the verdict"

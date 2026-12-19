@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS missions (
     produced_by_family TEXT,
     failures           INTEGER NOT NULL DEFAULT 0,  -- deliveries that ended in a crash, expiry or agent error
     claim_request      TEXT,                        -- id the worker sent with its claim, for safe retries
+    role               TEXT NOT NULL DEFAULT 'work', -- work: done by workers; check: QC, done by checkers only
     created_at         REAL NOT NULL,
     updated_at         REAL NOT NULL
 );
@@ -134,6 +135,8 @@ class Store:
             self.con.execute("ALTER TABLE missions ADD COLUMN failures INTEGER NOT NULL DEFAULT 0")
         if "claim_request" not in columns:
             self.con.execute("ALTER TABLE missions ADD COLUMN claim_request TEXT")
+        if "role" not in columns:
+            self.con.execute("ALTER TABLE missions ADD COLUMN role TEXT NOT NULL DEFAULT 'work'")
         self._tx_depth = 0
 
     def close(self) -> None:
@@ -183,15 +186,16 @@ class Store:
         attempt: int = 0,
         findings: list | None = None,
         exclude_families: list[str] | tuple = (),
+        role: str = "work",
     ) -> str:
         mission_id = mission_id or f"m-{uuid.uuid4().hex[:8]}"
         now = time.time()
         with self.tx():
             self.con.execute(
                 "INSERT INTO missions (id, kind, payload, status, root_id, attempt, findings, exclude_families,"
-                " created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)",
+                " role, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?, ?)",
                 (mission_id, kind, json.dumps(payload), root_id or mission_id, attempt,
-                 json.dumps(findings or []), json.dumps(list(exclude_families)), now, now),
+                 json.dumps(findings or []), json.dumps(list(exclude_families)), role, now, now),
             )
             self._event("enqueued", mission_id, kind=kind, root_id=root_id or mission_id, attempt=attempt)
         return mission_id
@@ -212,8 +216,12 @@ class Store:
             )
             self._event(f"mission_{status}", mission_id, **data)
 
-    def claim(self, worker_id: str, family: str, lease_seconds: float, request_id: str | None = None) -> Claim | None:
-        """Take the oldest queued mission this family may work on, or None.
+    def claim(self, worker_id: str, family: str, lease_seconds: float, request_id: str | None = None,
+              role: str = "work") -> Claim | None:
+        """Take the oldest queued mission of this role that this family may work on, or None.
+
+        Workers claim role 'work', checkers role 'check': a worker can never pick
+        up the QC of a result, so no one approves their own work.
 
         Selecting and updating inside one IMMEDIATE transaction is what makes
         the claim exclusive: no other process can write between the two.
@@ -242,7 +250,7 @@ class Store:
             if paused:
                 return None
             rows = self.con.execute(
-                "SELECT * FROM missions WHERE status = 'queued' ORDER BY created_at LIMIT 50"
+                "SELECT * FROM missions WHERE status = 'queued' AND role = ? ORDER BY created_at LIMIT 50", (role,)
             ).fetchall()
             row = next((r for r in rows if family not in json.loads(r["exclude_families"])), None)
             if row is None:
@@ -337,7 +345,8 @@ class Store:
         ).fetchall()
 
     def submit(self, mission_id: str, worker_id: str, token: int, family: str) -> bool:
-        """The worker says it is done. That only makes the mission ready for verification."""
+        """The worker says it is done. That only makes the mission ready for verification:
+        in the same transaction a QC mission is queued for the checkers."""
         with self.tx():
             cur = self.con.execute(
                 "UPDATE missions SET status = 'awaiting_verification', produced_by_family = ?,"
@@ -348,6 +357,9 @@ class Store:
             if cur.rowcount == 1:
                 self.con.execute("UPDATE workers SET status = 'idle' WHERE id = ?", (worker_id,))
                 self._event("submitted", mission_id, worker_id, family=family, token=token)
+                row = self.mission(mission_id)
+                self.enqueue("verify", {"target": mission_id, "produced_by": worker_id},
+                             root_id=row["root_id"], attempt=row["attempt"], role="check")
             return cur.rowcount == 1
 
     # ---- checkpoints -------------------------------------------------------

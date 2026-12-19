@@ -24,6 +24,11 @@ where they are registered:
     crash_after_effect  do the ERP write, then exit before recording the checkpoint
     usage_limit         the model refuses with a usage limit before doing anything
     bad_output          the model returns a wrong invoice
+
+A worker started with --family checker is a QC checker instead: it claims only
+verify missions and runs the independent verifier on them (see verifier.py),
+under the same heartbeat, lease and watchdog. Faults registered at step
+"verify" (stall, freeze) hit the checker, to show failover to another checker.
 """
 
 import argparse
@@ -39,6 +44,7 @@ from src.dispatch.agents import Agent, AgentError, UsageLimited, make_agent
 from src.dispatch.erp_client import ErpClient, StaleFence
 from src.dispatch.missions import run_step, steps_for
 from src.dispatch.store import Claim, Store
+from src.dispatch.verifier import verify
 
 
 class Heartbeat(threading.Thread):
@@ -174,6 +180,23 @@ def run_mission(store: Store, erp: ErpClient, agent: Agent, worker_id: str, clai
     return "submitted"
 
 
+def run_check(store: Store, erp: ErpClient, checker_id: str, claim: Claim,
+              heartbeat: Heartbeat | None = None) -> str:
+    """Run one QC mission: verify the result it points at. Returns the verdict or refused."""
+    target = claim.payload["target"]
+    fault = store.take_fault(claim.root_id, "verify")
+    if fault:
+        store.event("fault_injected", claim.mission_id, checker_id, step="verify", fault=fault, injected=True,
+                    family=CONFIG.checker_family, target=target)
+        if fault == "freeze" and heartbeat:
+            heartbeat.beating = False
+        while fault in ("stall", "freeze"):  # the watchdog must notice and hand the check to another checker
+            time.sleep(3600)
+    if heartbeat:
+        heartbeat.mark()
+    return verify(store, erp, target, check=claim, checker_id=checker_id)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--id", required=True)
@@ -185,11 +208,13 @@ def main() -> None:
 
     store = Store(args.db)
     store.register_worker(args.id, args.family, os.getpid())
-    agent = make_agent(args.family, args.live, workspace=Path(args.db).parent / "workspaces" / args.id)
+    checker = args.family == CONFIG.checker_family
+    agent = None if checker else make_agent(args.family, args.live,
+                                            workspace=Path(args.db).parent / "workspaces" / args.id)
     erp = ErpClient.connect(args.erp_url)
     heartbeat = Heartbeat(args.db, args.id, args.erp_url)
     heartbeat.start()
-    if hasattr(agent, "on_output"):
+    if agent is not None and hasattr(agent, "on_output"):
         agent.on_output = heartbeat.mark  # every line the CLI prints counts as progress
 
     while True:
@@ -206,7 +231,8 @@ def main() -> None:
         claim = None
         for _ in range(3):
             try:
-                claim = store.claim(args.id, args.family, CONFIG.lease_seconds, request_id=request_id)
+                claim = store.claim(args.id, args.family, CONFIG.lease_seconds, request_id=request_id,
+                                    role="check" if checker else "work")
                 break
             except sqlite3.OperationalError as exc:
                 store.event("claim_retry", worker_id=args.id, error=str(exc))
@@ -215,7 +241,10 @@ def main() -> None:
             time.sleep(0.2)
             continue
         heartbeat.hold(claim)
-        run_mission(store, erp, agent, args.id, claim, heartbeat)
+        if checker:
+            run_check(store, erp, args.id, claim, heartbeat)
+        else:
+            run_mission(store, erp, agent, args.id, claim, heartbeat)
         heartbeat.hold(None)
         if store.worker(args.id)["status"] == "busy":  # leave a family-wide cooldown in place
             store.set_worker(args.id, "idle")

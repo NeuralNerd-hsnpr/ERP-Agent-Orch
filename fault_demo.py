@@ -15,6 +15,11 @@ Seven service-request jobs are queued, and a failure is planted in six of them:
     JOB-105  worker freezes completely while billing            -> frozen worker killed, checkpoint resume
     JOB-106  invoice keeps coming back wrong                    -> two corrections, escalation
     JOB-107  task hangs while the heartbeat stays healthy       -> progress watchdog, checkpoint resume
+    JOB-108  the checker verifying it hangs mid-check           -> another checker takes the QC over;
+                                                                   no automatic approval, other work continues
+
+Verification runs in separate checker processes (two by default), never in
+the dispatcher, so the dispatcher only supervises.
 
 Part-way through, the scenario kills the dispatcher with SIGKILL and starts a
 new one, which has to adopt the running workers and carry on.
@@ -64,7 +69,12 @@ JOBS = {
     "JOB-107": {"customer": "Customer Three", "description": "Swap worn drive belt, mixer 3", "team": "Team Red",
                 "parts": [{"item_id": "SKU-1001", "qty": 1}, {"item_id": "SKU-1004", "qty": 6}],
                 "labour_hours": 1.5, "scheduled_for": "2026-12-24"},
+    "JOB-108": {"customer": "Customer One", "description": "Replace door seal, walk-in cooler", "team": "Team Green",
+                "parts": [{"item_id": "SKU-1005", "qty": 1}, {"item_id": "SKU-1003", "qty": 8}],
+                "labour_hours": 1.0, "scheduled_for": "2026-12-24"},
 }
+
+CHECKERS = "checker:2"
 
 FAULTS = [
     ("JOB-101", "open_work_order", "freeze_then_wake"),
@@ -76,6 +86,7 @@ FAULTS = [
     ("JOB-106", "reissue_invoice", "bad_output"),
     ("JOB-106", "reissue_invoice", "bad_output"),
     ("JOB-107", "reserve_parts", "stall"),
+    ("JOB-108", "verify", "stall"),
 ]
 
 
@@ -132,7 +143,7 @@ def check(events: list[dict], store: Store, erp: ErpClient, jobs: dict) -> list[
 
     claims = of("claimed")
     claimed_roots = {roots_of(e["mission_id"]) for e in claims}
-    families = {w["id"]: w["family"] for w in store.workers(live_only=False)}
+    families = {w["id"]: w["family"] for w in store.workers(live_only=False) if w["family"] != CONFIG.checker_family}
     one_family = len(set(families.values())) == 1
     starts = of("dispatcher_started")
     restart_ts = starts[1]["ts"] if len(starts) > 1 else None
@@ -171,11 +182,25 @@ def check(events: list[dict], store: Store, erp: ErpClient, jobs: dict) -> list[
                      f"{len(of('frozen_worker_killed'))} killed, {len(of('worker_spawned'))} spawned in total"))
 
     if "JOB-107" in jobs:
-        stalled = of("stalled_worker_killed")
+        stalled = [e for e in of("stalled_worker_killed") if e["data"].get("family") != CONFIG.checker_family]
         rows.append(({"JOB-107"}, "Stalled worker with a healthy heartbeat killed by the progress watchdog (JOB-107)",
                      bool(stalled) and status("JOB-107") == "done",
                      f"heartbeat age {stalled[0]['data'].get('heartbeat_age')}s, no progress for "
                      f"{stalled[0]['data'].get('stalled_for')}s" if stalled else "no stalled_worker_killed event"))
+
+    if "JOB-108" in jobs:
+        hung = [e for e in of("fault_injected", step="verify") if roots_of(e["mission_id"]) == "JOB-108"]
+        hung_checker = hung[0]["worker_id"] if hung else None
+        killed = [e for e in of("stalled_worker_killed") if e["worker_id"] == hung_checker]
+        passed_108 = [e for e in of("verification_passed") if e["data"].get("root_id") == "JOB-108"]
+        by = passed_108[-1]["data"].get("checker") if passed_108 else None
+        during = [e for e in of("verification_passed") if hung and killed
+                  and hung[0]["ts"] < e["ts"] < killed[0]["ts"] and e["data"].get("root_id") != "JOB-108"]
+        rows.append(({"JOB-108"}, "Verifier failover: a hung checker was replaced and another checker gave the verdict (JOB-108)",
+                     bool(hung) and bool(killed) and by is not None and by != hung_checker
+                     and status("JOB-108") == "done",
+                     f"{hung_checker} hung mid-check, killed after {killed[0]['data'].get('stalled_for') if killed else '?'}s;"
+                     f" verdict by {by}; {len(during)} other verifications completed meanwhile"))
 
     resumed = [j for j in ("JOB-105", "JOB-107", "JOB-102") if j in jobs]
     if resumed:
@@ -261,6 +286,8 @@ def run(out: Path, port: int = 8011, pool: str = "claude_code:2,codex:2,openai:2
         restart_after: float | None = None, timeout: float | None = None, quiet: bool = False,
         jobs: list[str] | None = None, stall_after: float | None = None) -> list[tuple[str, bool, str]]:
     selected = {job: JOBS[job] for job in (jobs or JOBS)}
+    if CONFIG.checker_family not in pool:  # results are only verified by checkers, never by the dispatcher
+        pool = f"{pool},{CHECKERS}"
     restart_after = restart_after or (20.0 if live else 3.0)
     timeout = timeout or (1200.0 if live else 150.0)
     out.mkdir(parents=True, exist_ok=True)
